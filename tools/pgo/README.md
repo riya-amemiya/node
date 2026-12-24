@@ -15,11 +15,11 @@ The process has three phases:
 
 ## Platform Support
 
-| Platform | Supported toolchains | Driver                                |
-| -------- | -------------------- | ------------------------------------- |
-| Windows  | Clang-CL             | `vcbuild.bat` + `pgo.py`                |
+| Platform | Supported toolchains | Driver                                   |
+| -------- | -------------------- | ---------------------------------------- |
+| Windows  | Clang-CL             | `vcbuild.bat` + `pgo.py`                 |
 | Linux    | GCC, Clang           | `configure` + `make`, `pgo.py` for Clang |
-| macOS    | Clang                | `configure` + `make` + `pgo.py`         |
+| macOS    | Clang                | `configure` + `make` + `pgo.py`          |
 
 The two supported flows differ in how profile data is collected. Clang writes
 one `.profraw` file per process, which must be merged into a single
@@ -115,6 +115,32 @@ installation.
 python3 tools/pgo/pgo.py --duration=30
 ```
 
+`make pgo-profile` runs steps 1 and 2 with one command. Set `PGO_CONFIG_FLAGS`
+to the `configure` options of the final build and `PGO_DURATION` to the seconds
+per script.
+
+## Combining PGO with Thin LTO
+
+On Linux and macOS with Clang, add `--enable-thin-lto` to step 3 to also inline
+across source files. The instrumented build in step 1 does not need it.
+
+```bash
+make pgo-profile
+./configure --enable-thin-lto --enable-pgo-use
+make
+```
+
+Linking on Linux uses LLD, which must come from the same LLVM release as Clang.
+Use `--lto-jobs` to limit the number of parallel code generation jobs when the
+link runs out of memory.
+
+## Release Builds
+
+`make binary` and `make pkg` train a profile and build with Thin LTO and PGO by
+default on Linux x64, Linux arm64, and macOS arm64 when `CXX` is Clang and the
+target architecture is the host architecture. Pass `RELEASE_PGO=0` to build
+without them.
+
 ## Clang Profile Collection
 
 On all platforms, `pgo.py` collects raw profiles in a fresh directory and
@@ -131,7 +157,7 @@ Each script is run as a separate process via `fork()`.
 | ------------------------ | ------------------------------------------------------------- |
 | `pgo-http-server.js`     | llhttp parser, TCP stack, header serialization, JSON, routing |
 | `pgo-json.js`            | V8 JSON parser/serializer, string allocation, GC pressure     |
-| `pgo-crypto.js`          | OpenSSL (hashing, HMAC, AES, RSA, ECDSA, random, KDF)        |
+| `pgo-crypto.js`          | OpenSSL (hashing, HMAC, AES, RSA, ECDSA, random, KDF)         |
 | `pgo-streams-buffers.js` | Buffer C++ impl, stream state machine, back-pressure          |
 | `pgo-fs.js`              | libuv fs operations, thread pool, path module                 |
 | `pgo-async-patterns.js`  | V8 Promises, microtask queue, EventEmitter, timers            |

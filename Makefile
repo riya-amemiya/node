@@ -1166,6 +1166,28 @@ GZIP_COMPRESSION ?= 9
 PKG=$(TARNAME).pkg
 MACOSOUTDIR=out/macos
 
+ifneq ($(filter linux-x64 linux-arm64 darwin-arm64,$(OSTYPE)-$(DESTCPU)),)
+ifeq ($(subst aarch64,arm64,$(subst x86_64,x64,$(ARCHTYPE))),$(DESTCPU))
+ifneq ($(findstring clang,$(shell $(CXX) --version 2>/dev/null)),)
+RELEASE_PGO ?= 1
+endif
+endif
+endif
+RELEASE_PGO ?= 0
+ifeq ($(RELEASE_PGO), 1)
+RELEASE_PGO_DEPS = pgo-profile
+RELEASE_PGO_FLAGS = --enable-thin-lto --enable-pgo-use
+endif
+
+PGO_DURATION ?= 15
+PGO_CONFIG_FLAGS ?= --dest-cpu=$(DESTCPU) $(CONFIG_FLAGS) $(BUILD_RELEASE_FLAGS)
+
+.PHONY: pgo-profile
+pgo-profile: ## Build with PGO instrumentation using Clang and write node.profdata.
+	$(PYTHON) ./configure $(PGO_CONFIG_FLAGS) --enable-pgo-generate
+	LLVM_PROFILE_FILE=/dev/null $(MAKE) $(NODE_EXE) V=$(V)
+	$(PYTHON) tools/pgo/pgo.py --duration=$(PGO_DURATION)
+
 .PHONY: check-xz
 ifeq ($(SKIP_XZ), 1)
 check-xz:
@@ -1222,7 +1244,7 @@ release-only: check-xz ## Prepare Node.js for release.
 		exit 1 ; \
 	fi
 
-$(PKG): release-only
+$(PKG): release-only $(RELEASE_PGO_DEPS)
 	$(RM) -r $(MACOSOUTDIR)
 	mkdir -p $(MACOSOUTDIR)/installer/productbuild
 	cat tools/macos-installer/productbuild/distribution.xml.tmpl  \
@@ -1247,7 +1269,7 @@ $(PKG): release-only
 		--dest-cpu=$(ARCHTYPE) \
 		--tag=$(TAG) \
 		--release-urlbase=$(RELEASE_URLBASE) \
-		$(CONFIG_FLAGS) $(BUILD_RELEASE_FLAGS)
+		$(CONFIG_FLAGS) $(BUILD_RELEASE_FLAGS) $(RELEASE_PGO_FLAGS)
 	$(MAKE) install V=$(V) DESTDIR=$(MACOSOUTDIR)/dist/node
 	SIGN="$(CODESIGN_CERT)" PKGDIR="$(MACOSOUTDIR)/dist/node/usr/local" sh \
 		tools/osx-codesign.sh
@@ -1460,7 +1482,7 @@ ifeq ($(XZ), 1)
 	ssh $(STAGINGSERVER) "touch nodejs/$(DISTTYPEDIR)/$(FULLVERSION)/$(TARNAME)-headers.tar.xz.done"
 endif
 
-$(BINARYTAR): release-only
+$(BINARYTAR): release-only $(RELEASE_PGO_DEPS)
 	$(RM) -r $(BINARYNAME)
 	$(RM) -r out/deps out/Release
 	$(PYTHON) ./configure \
@@ -1468,7 +1490,7 @@ $(BINARYTAR): release-only
 		--dest-cpu=$(DESTCPU) \
 		--tag=$(TAG) \
 		--release-urlbase=$(RELEASE_URLBASE) \
-		$(CONFIG_FLAGS) $(BUILD_RELEASE_FLAGS)
+		$(CONFIG_FLAGS) $(BUILD_RELEASE_FLAGS) $(RELEASE_PGO_FLAGS)
 	$(MAKE) install DESTDIR=$(BINARYNAME) V=$(V) PORTABLE=1
 	cp README.md $(BINARYNAME)
 	cp LICENSE $(BINARYNAME)
