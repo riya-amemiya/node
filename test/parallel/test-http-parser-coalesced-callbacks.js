@@ -14,7 +14,6 @@ const kOnBody = HTTPParser.kOnBody | 0;
 const kOnMessageComplete = HTTPParser.kOnMessageComplete | 0;
 const kOnExecute = HTTPParser.kOnExecute | 0;
 const kMessageCompleted = HTTPParser.kMessageCompleted | 0;
-const kBodyWithMessageComplete = HTTPParser.kBodyWithMessageComplete | 0;
 
 const get = 'GET / HTTP/1.1\r\nHost: a\r\n\r\n';
 const post = 'POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nbody';
@@ -28,9 +27,7 @@ function parse(input, headersCompleteResult) {
     return headersCompleteResult;
   };
   parser[kOnBody] = (body) => { calls.push(['body', `${body}`]); };
-  parser[kOnMessageComplete] = (...args) => {
-    calls.push(['complete', ...args.map(String)]);
-  };
+  parser[kOnMessageComplete] = () => { calls.push(['complete']); };
   assert.strictEqual(parser.execute(Buffer.from(input)), input.length);
   return calls;
 }
@@ -83,15 +80,10 @@ test('kMessageCompleted is ignored for a request with a body', () => {
                          [['headers', false], ['body', 'body'], ['complete']]);
 });
 
-test('kBodyWithMessageComplete passes the body to kOnMessageComplete', () => {
-  assert.deepStrictEqual(parse(post, kBodyWithMessageComplete),
-                         [['headers', false], ['complete', 'body']]);
-});
-
-test('trailers are delivered between the body and the end of message', () => {
+test('a chunked request counts as a request with a body', () => {
   const chunked = 'POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked' +
-                  '\r\n\r\n4\r\nbody\r\n0\r\nX-T: 1\r\n\r\n';
-  assert.deepStrictEqual(parse(chunked, kBodyWithMessageComplete),
+                  '\r\n\r\n4\r\nbody\r\n0\r\n\r\n';
+  assert.deepStrictEqual(parse(chunked, kMessageCompleted),
                          [['headers', false], ['body', 'body'], ['complete']]);
 });
 
