@@ -12,7 +12,6 @@ if (common.isWindows) {
 const { spawnSyncAndAssert } = require('../common/compile-cache');
 const fs = require('fs');
 const path = require('path');
-const { setTimeout } = require('timers/promises');
 const tmpdir = require('../common/tmpdir');
 
 tmpdir.refresh();
@@ -170,21 +169,19 @@ function run(dir, expected, checkDebugOutput = () => true) {
   }, { stdout: expected, stderr: checkDebugOutput, trim: true });
 }
 
-(async () => {
-  const dirs = Object.entries(scenarios).map(([name, scenario], index) => {
-    const dir = tmpdir.resolve(`app-${index}`);
-    for (const [filename, content] of Object.entries(scenario.files)) {
-      write(filename, content)(dir);
-    }
-    for (const [filename, target] of Object.entries(scenario.links ?? {})) {
-      fs.mkdirSync(path.dirname(path.join(dir, filename)), { recursive: true });
-      fs.symlinkSync(target, path.join(dir, filename));
-    }
-    return { name, scenario, dir };
-  });
+const dirs = Object.entries(scenarios).map(([name, scenario], index) => {
+  const dir = tmpdir.resolve(`app-${index}`);
+  for (const [filename, content] of Object.entries(scenario.files)) {
+    write(filename, content)(dir);
+  }
+  for (const [filename, target] of Object.entries(scenario.links ?? {})) {
+    fs.mkdirSync(path.dirname(path.join(dir, filename)), { recursive: true });
+    fs.symlinkSync(target, path.join(dir, filename));
+  }
+  return { name, scenario, dir };
+});
 
-  await setTimeout(2500);
-
+setTimeout(common.mustCall(() => {
   for (const { name, scenario, dir } of dirs) {
     console.log(name);
     run(dir, scenario.before, (output) => writes.test(output));
@@ -194,4 +191,4 @@ function run(dir, expected, checkDebugOutput = () => true) {
     run(dir, scenario.after);
     run(dir, scenario.after);
   }
-})().then(common.mustCall());
+}), 2500);
