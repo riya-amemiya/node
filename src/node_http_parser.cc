@@ -81,6 +81,13 @@ const uint32_t kOnBody = 3;
 const uint32_t kOnMessageComplete = 4;
 const uint32_t kOnExecute = 5;
 const uint32_t kOnTimeout = 6;
+
+const uint32_t kMessageCompleted = 1 << 8;
+const uint32_t kBodyWithMessageComplete = 1 << 9;
+const uint32_t kSkipOnExecute = 1 << 10;
+const uint32_t kCallbackResultFlags =
+    kMessageCompleted | kBodyWithMessageComplete | kSkipOnExecute;
+
 // Any more fields than this will be flushed into JS
 const size_t kMaxHeaderFieldsCount = 32;
 // Maximum size of chunk extensions
@@ -327,6 +334,8 @@ class Parser : public AsyncWrap, public StreamListener {
   int on_message_begin() {
     num_fields_ = num_values_ = 0;
     headers_completed_ = false;
+    message_completed_ = false;
+    body_with_message_complete_ = false;
     chunk_extensions_nread_ = 0;
     received_data_ = true;
     last_message_start_ = uv_hrtime();
@@ -431,6 +440,7 @@ class Parser : public AsyncWrap, public StreamListener {
   int on_headers_complete() {
     headers_completed_ = true;
     header_nread_ = 0;
+    skip_on_execute_ = false;
 
     // Arguments for the on-headers-complete javascript callback. This
     // list needs to be kept in sync with the actual argument list for
@@ -445,6 +455,7 @@ class Parser : public AsyncWrap, public StreamListener {
       A_STATUS_MESSAGE,
       A_UPGRADE,
       A_SHOULD_KEEP_ALIVE,
+      A_WITHOUT_BODY,
       A_MAX
     };
 
@@ -498,6 +509,9 @@ class Parser : public AsyncWrap, public StreamListener {
 
     argv[A_UPGRADE] = Boolean::New(env()->isolate(), parser_.upgrade);
 
+    const bool without_body = IsRequestWithoutBody();
+    argv[A_WITHOUT_BODY] = Boolean::New(env()->isolate(), without_body);
+
     MaybeLocal<Value> head_response;
     {
       InternalCallbackScope callback_scope(
@@ -516,7 +530,26 @@ class Parser : public AsyncWrap, public StreamListener {
       return -1;
     }
 
+    if (val > 0 && (val & kCallbackResultFlags) != 0) {
+      message_completed_ = without_body && (val & kMessageCompleted) != 0;
+      body_with_message_complete_ = (val & kBodyWithMessageComplete) != 0;
+      skip_on_execute_ = message_completed_ && (val & kSkipOnExecute) != 0;
+      val &= ~static_cast<int64_t>(kCallbackResultFlags);
+    }
+
     return static_cast<int>(val);
+  }
+
+  bool IsRequestWithoutBody() const {
+    return parser_.type == HTTP_REQUEST && parser_.method != HTTP_PRI &&
+           !parser_.upgrade && parser_.content_length == 0 &&
+           (parser_.flags & (F_CHUNKED | F_TRANSFER_ENCODING)) == 0;
+  }
+
+  void UpdateSkipOnExecute(Local<Value> callback_result) {
+    skip_on_execute_ =
+        callback_result->IsInt32() &&
+        (callback_result.As<Int32>()->Value() & kSkipOnExecute) != 0;
   }
 
   int on_body(const char* at, size_t length) {
@@ -542,14 +575,20 @@ class Parser : public AsyncWrap, public StreamListener {
     return 0;
   }
 
+  Local<Value> TakePendingBody() {
+    const char* data = body_buf_.empty() ? pending_body_ : body_buf_.data();
+    Local<Value> buffer =
+        Buffer::Copy(env(), data, pending_body_len_).ToLocalChecked();
+    pending_body_len_ = 0;
+    body_buf_.clear();
+    return buffer;
+  }
+
   bool FlushBody() {
     if (pending_body_len_ == 0) return true;
 
-    const char* data = body_buf_.empty() ? pending_body_ : body_buf_.data();
-    size_t length = pending_body_len_;
-    pending_body_len_ = 0;
-
     if (got_exception_) {
+      pending_body_len_ = 0;
       body_buf_.clear();
       return true;
     }
@@ -559,25 +598,32 @@ class Parser : public AsyncWrap, public StreamListener {
 
     Local<Value> cb = CachedCallback(kOnBody, kOnBodyCallback);
     if (!cb->IsFunction()) {
+      pending_body_len_ = 0;
       body_buf_.clear();
       return true;
     }
 
-    Local<Value> buffer = Buffer::Copy(env, data, length).ToLocalChecked();
-    body_buf_.clear();
-
-    if (MakeCallback(cb.As<Function>(), 1, &buffer).IsEmpty()) {
+    Local<Value> buffer = TakePendingBody();
+    Local<Value> ret;
+    if (!MakeCallback(cb.As<Function>(), 1, &buffer).ToLocal(&ret)) {
       got_exception_ = true;
       return false;
     }
 
+    UpdateSkipOnExecute(ret);
     return true;
   }
 
   int on_message_complete() {
     HandleScope scope(env()->isolate());
 
-    if (!FlushBody()) return -1;
+    Local<Value> body;
+    if (body_with_message_complete_ && pending_body_len_ != 0 &&
+        num_fields_ == 0 && !got_exception_) {
+      body = TakePendingBody();
+    } else if (!FlushBody()) {
+      return -1;
+    }
 
     if (connectionsList_ != nullptr) {
       connectionsList_->PopActive(this);
@@ -590,6 +636,8 @@ class Parser : public AsyncWrap, public StreamListener {
 
     header_pairs_ = 0;
 
+    if (message_completed_) return 0;
+
     Local<Value> cb =
         CachedCallback(kOnMessageComplete, kOnMessageCompleteCallback);
 
@@ -600,15 +648,18 @@ class Parser : public AsyncWrap, public StreamListener {
     {
       InternalCallbackScope callback_scope(
           this, InternalCallbackScope::kSkipTaskQueues);
-      r = cb.As<Function>()->Call(env()->context(), object(), 0, nullptr);
+      r = cb.As<Function>()->Call(
+          env()->context(), object(), body.IsEmpty() ? 0 : 1, &body);
       if (r.IsEmpty()) callback_scope.MarkAsFailed();
     }
 
-    if (r.IsEmpty()) {
+    Local<Value> ret;
+    if (!r.ToLocal(&ret)) {
       got_exception_ = true;
       return -1;
     }
 
+    UpdateSkipOnExecute(ret);
     return 0;
   }
 
@@ -888,11 +939,18 @@ class Parser : public AsyncWrap, public StreamListener {
     if (nread == 0)
       return;
 
+    skip_on_execute_ = false;
     Local<Value> ret = Execute(buf.base, nread);
 
     // Exception
     if (ret.IsEmpty())
       return;
+
+    if (skip_on_execute_ && ret->IsNumber()) {
+      InternalCallbackScope callback_scope(
+          this, InternalCallbackScope::kSkipAsyncHooks);
+      return;
+    }
 
     Local<Value> cb =
         object()->Get(env()->context(), kOnExecute).ToLocalChecked();
@@ -1144,6 +1202,8 @@ class Parser : public AsyncWrap, public StreamListener {
     got_exception_ = false;
     is_being_freed_ = false;
     headers_completed_ = false;
+    message_completed_ = false;
+    body_with_message_complete_ = false;
     max_http_header_size_ = max_http_header_size;
     header_pairs_ = 0;
     max_header_pairs_ = max_header_pairs;
@@ -1205,6 +1265,9 @@ class Parser : public AsyncWrap, public StreamListener {
   size_t pending_body_len_ = 0;
   std::vector<char> body_buf_;
   bool headers_completed_ = false;
+  bool message_completed_ = false;
+  bool body_with_message_complete_ = false;
+  bool skip_on_execute_ = false;
   size_t header_pairs_ = 0;
   size_t max_header_pairs_ = 0;
   bool pending_pause_ = false;
@@ -1477,6 +1540,12 @@ void CreatePerIsolateProperties(IsolateData* isolate_data,
          Integer::NewFromUnsigned(isolate, kOnExecute));
   t->Set(FIXED_ONE_BYTE_STRING(isolate, "kOnTimeout"),
          Integer::NewFromUnsigned(isolate, kOnTimeout));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kMessageCompleted"),
+         Integer::NewFromUnsigned(isolate, kMessageCompleted));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kBodyWithMessageComplete"),
+         Integer::NewFromUnsigned(isolate, kBodyWithMessageComplete));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kSkipOnExecute"),
+         Integer::NewFromUnsigned(isolate, kSkipOnExecute));
   t->Set(FIXED_ONE_BYTE_STRING(isolate, "HPE_PAUSED"),
          Integer::NewFromUnsigned(isolate, HPE_PAUSED));
 
