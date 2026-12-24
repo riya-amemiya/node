@@ -3,25 +3,25 @@
     {
       "category": "http",
       "filter": "simple.js",
-      "runs": 15,
+      "runs": 30,
       "set": ["type=bytes", "len=4", "len=1024", "chunks=1", "c=50", "chunkedEnc=0", "duration=3"]
     },
     {
       "category": "http",
       "filter": "end-string.js",
-      "runs": 15,
+      "runs": 30,
       "set": ["len=64", "len=16384", "duration=3"]
     },
     {
       "category": "http",
       "filter": "incoming_headers.js",
-      "runs": 15,
+      "runs": 30,
       "set": ["w=0", "duration=3"]
     },
     {
       "category": "http",
       "filter": "pipeline.js",
-      "runs": 15,
+      "runs": 30,
       "set": ["duration=3"]
     }
   ],
