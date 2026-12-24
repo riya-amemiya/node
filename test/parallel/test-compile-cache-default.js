@@ -74,7 +74,7 @@ function isInside(dir) {
 for (const { args = [], env } of [
   { env: { NODE_DISABLE_COMPILE_CACHE: '1' } },
   { args: ['--permission', '--allow-fs-read=*', '--allow-fs-write=*'] },
-  { args: ['--inspect=0'] },
+  ...(process.features.inspector ? [{ args: ['--inspect=0'] }] : []),
 ]) {
   const HOME = createHome();
   run([...args, script], { HOME, ...env }, 'undefined');
