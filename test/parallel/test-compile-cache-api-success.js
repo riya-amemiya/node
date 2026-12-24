@@ -3,7 +3,7 @@
 // This tests module.enableCompileCache() and module.getCompileCacheDir() work.
 
 require('../common');
-const { spawnSyncAndAssert } = require('../common/compile-cache');
+const { createHomeForDefaultCache, spawnSyncAndAssert } = require('../common/compile-cache');
 const assert = require('assert');
 const fixtures = require('../common/fixtures');
 const tmpdir = require('../common/tmpdir');
@@ -13,6 +13,7 @@ const path = require('path');
 {
   // Test that it works with non-existent directory.
   tmpdir.refresh();
+  const homeEnv = createHomeForDefaultCache();
   const dir = tmpdir.resolve('.compile_cache_dir');
 
   spawnSyncAndAssert(
@@ -21,6 +22,7 @@ const path = require('path');
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_COMPILE_CACHE: undefined,
         NODE_TEST_COMPILE_CACHE_DIR: dir,
@@ -30,7 +32,7 @@ const path = require('path');
     {
       stdout(output) {
         console.log(output);  // Logging for debugging.
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(output, /Compile cache enabled\. .*\.compile_cache_dir/);
         assert.match(output, /dir after enableCompileCache: .*\.compile_cache_dir/);
         return true;
@@ -55,6 +57,7 @@ const path = require('path');
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_COMPILE_CACHE: undefined,
         NODE_TEST_COMPILE_CACHE_DIR: dir,
@@ -64,7 +67,7 @@ const path = require('path');
     {
       stdout(output) {
         console.log(output);  // Logging for debugging.
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(output, /Compile cache enabled\. .*\.compile_cache_dir/);
         assert.match(output, /dir after enableCompileCache: .*\.compile_cache_dir/);
         return true;

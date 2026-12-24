@@ -4,7 +4,7 @@
 // the TMPDIR environment variable override.
 
 require('../common');
-const { spawnSyncAndAssert } = require('../common/compile-cache');
+const { createHomeForDefaultCache, spawnSyncAndAssert } = require('../common/compile-cache');
 const assert = require('assert');
 const fixtures = require('../common/fixtures');
 const tmpdir = require('../common/tmpdir');
@@ -14,6 +14,7 @@ const path = require('path');
 {
   // Test that it works with non-existent directory.
   tmpdir.refresh();
+  const homeEnv = createHomeForDefaultCache();
 
   spawnSyncAndAssert(
     process.execPath,
@@ -21,6 +22,7 @@ const path = require('path');
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_COMPILE_CACHE: undefined,
         NODE_TEST_COMPILE_CACHE_DIR: undefined,
@@ -36,7 +38,7 @@ const path = require('path');
     {
       stdout(output) {
         console.log(output);  // Logging for debugging.
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(output, /Compile cache enabled\. .*node-compile-cache/);
         assert.match(output, /dir after enableCompileCache: .*node-compile-cache/);
         return true;
@@ -62,6 +64,7 @@ const path = require('path');
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_COMPILE_CACHE: undefined,
         NODE_TEST_COMPILE_CACHE_DIR: undefined,
@@ -77,7 +80,7 @@ const path = require('path');
     {
       stdout(output) {
         console.log(output);  // Logging for debugging.
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(output, /Compile cache enabled\. .*node-compile-cache/);
         assert.match(output, /dir after enableCompileCache: .*node-compile-cache/);
         return true;

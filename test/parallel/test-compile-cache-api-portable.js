@@ -4,7 +4,7 @@
 // and supports portable paths across directory relocations.
 
 require('../common');
-const { spawnSyncAndAssert } = require('../common/compile-cache');
+const { createHomeForDefaultCache, spawnSyncAndAssert } = require('../common/compile-cache');
 const assert = require('assert');
 const fs = require('fs');
 const tmpdir = require('../common/tmpdir');
@@ -12,6 +12,7 @@ const path = require('path');
 const fixtures = require('../common/fixtures');
 
 tmpdir.refresh();
+const homeEnv = createHomeForDefaultCache();
 const workDir = tmpdir.resolve('work');
 const cacheRel = '.compile_cache_dir';
 fs.mkdirSync(workDir, { recursive: true });
@@ -30,6 +31,7 @@ const NODE_TEST_COMPILE_CACHE_OPTIONS = JSON.stringify({ directory: cacheRel, po
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_TEST_COMPILE_CACHE_OPTIONS,
       },
@@ -38,7 +40,7 @@ const NODE_TEST_COMPILE_CACHE_OPTIONS = JSON.stringify({ directory: cacheRel, po
     {
       stdout(output) {
         console.log(output);
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(
           output,
           /dir after enableCompileCache: .+\.compile_cache_dir/
@@ -80,6 +82,7 @@ const NODE_TEST_COMPILE_CACHE_OPTIONS = JSON.stringify({ directory: cacheRel, po
     {
       env: {
         ...process.env,
+        ...homeEnv,
         NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
         NODE_TEST_COMPILE_CACHE_OPTIONS,
       },
@@ -88,7 +91,7 @@ const NODE_TEST_COMPILE_CACHE_OPTIONS = JSON.stringify({ directory: cacheRel, po
     {
       stdout(output) {
         console.log(output);
-        assert.match(output, /dir before enableCompileCache: undefined/);
+        assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
         assert.match(
           output,
           /dir after enableCompileCache: .+\.compile_cache_dir/

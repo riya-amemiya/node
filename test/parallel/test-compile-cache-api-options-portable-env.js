@@ -4,7 +4,7 @@
 // variable NODE_COMPILE_CACHE overrides.
 
 require('../common');
-const { spawnSyncAndAssert } = require('../common/compile-cache');
+const { createHomeForDefaultCache, spawnSyncAndAssert } = require('../common/compile-cache');
 const assert = require('assert');
 const fixtures = require('../common/fixtures');
 const tmpdir = require('../common/tmpdir');
@@ -13,6 +13,7 @@ const path = require('path');
 
 const wrapper = fixtures.path('compile-cache-wrapper-options.js');
 tmpdir.refresh();
+const homeEnv = createHomeForDefaultCache();
 
 // Create a build directory and copy the entry point file.
 const buildDir = tmpdir.resolve('build');
@@ -29,6 +30,7 @@ spawnSyncAndAssert(
   {
     env: {
       ...process.env,
+      ...homeEnv,
       NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
       NODE_COMPILE_CACHE_PORTABLE: '1',
       NODE_TEST_COMPILE_CACHE_OPTIONS: JSON.stringify({ directory: 'build/.compile_cache' }),
@@ -38,7 +40,7 @@ spawnSyncAndAssert(
   {
     stdout(output) {
       console.log(output);  // Logging for debugging.
-      assert.match(output, /dir before enableCompileCache: undefined/);
+      assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
       assert.match(output, /Compile cache enabled/);
       assert.match(output, /dir after enableCompileCache: .*build[/\\]\.compile_cache/);
       return true;
@@ -65,6 +67,7 @@ spawnSyncAndAssert(
   {
     env: {
       ...process.env,
+      ...homeEnv,
       NODE_DEBUG_NATIVE: 'COMPILE_CACHE',
       NODE_COMPILE_CACHE_PORTABLE: '1',
       NODE_TEST_COMPILE_CACHE_OPTIONS: JSON.stringify({ directory: 'build_moved/.compile_cache' }),
@@ -74,7 +77,7 @@ spawnSyncAndAssert(
   {
     stdout(output) {
       console.log(output);  // Logging for debugging.
-      assert.match(output, /dir before enableCompileCache: undefined/);
+      assert.match(output, /dir before enableCompileCache: .*home.*[/\\]node[/\\]compile-cache/);
       assert.match(output, /Compile cache enabled/);
       assert.match(output, /dir after enableCompileCache: .*build_moved[/\\]\.compile_cache/);
       return true;
