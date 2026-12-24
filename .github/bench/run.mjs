@@ -17,17 +17,19 @@ const suites = JSON.parse(readFileSync(new URL('./benchmarks.json', import.meta.
 const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 
+const runDir = resolve('binaries/run');
+mkdirSync(runDir, { recursive: true });
+
 function launcher(side) {
-  const dir = resolve(`${values[side]}-run`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(`${dir}/launch`, `#!/bin/sh
+  const path = `${runDir}/launch-${side}`;
+  writeFileSync(path, `#!/bin/sh
 set -e
-rm -f '${dir}/node'
-cp '${resolve(values[side])}' '${dir}/node'
-exec '${dir}/node' "$@"
+rm -f '${runDir}/node'
+cp '${resolve(values[side])}' '${runDir}/node'
+exec '${runDir}/node' "$@"
 `);
-  chmodSync(`${dir}/launch`, 0o755);
-  return `${dir}/launch`;
+  chmodSync(path, 0o755);
+  return path;
 }
 
 const oldLauncher = launcher('old');
