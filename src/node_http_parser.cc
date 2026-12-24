@@ -227,19 +227,38 @@ struct HeaderNameMatch {
   uint8_t flag = 0;
 };
 
+constexpr char AsciiToLower(char c) {
+  return static_cast<char>(c + ((c >= 'A' && c <= 'Z') << 5));
+}
+
+using LowercaseHeaderName = std::array<char, kMaxKnownHeaderLength>;
+
+constexpr auto kLowercaseKnownHeaders = [] {
+  std::array<LowercaseHeaderName, arraysize(kKnownHeaders)> result{};
+  for (size_t i = 0; i < arraysize(kKnownHeaders); i++) {
+    std::transform(kKnownHeaders[i].name.begin(),
+                   kKnownHeaders[i].name.end(),
+                   result[i].begin(),
+                   AsciiToLower);
+  }
+  return result;
+}();
+
 HeaderNameMatch MatchKnownHeader(const char* data, size_t length) {
-  if (length > kMaxKnownHeaderLength) return {};
+  if (length == 0 || length > kMaxKnownHeaderLength) return {};
+  LowercaseHeaderName lowercase;
+  std::transform(data, data + length, lowercase.begin(), AsciiToLower);
   const size_t end = kKnownHeadersByLength[length + 1];
   for (size_t i = kKnownHeadersByLength[length]; i < end; i++) {
-    const KnownHeader& known = kKnownHeaders[i];
-    if (ToLower(data[0]) != ToLower(known.name[0]) ||
-        !StringEqualNoCaseN(data, known.name.data(), length)) {
+    if (lowercase[0] != kLowercaseKnownHeaders[i][0] ||
+        memcmp(lowercase.data(), kLowercaseKnownHeaders[i].data(), length) !=
+            0) {
       continue;
     }
+    const KnownHeader& known = kKnownHeaders[i];
     if (memcmp(data, known.name.data(), length) == 0)
       return {static_cast<uint8_t>(1 + 2 * i), known.flag};
-    const bool is_lowercase = std::none_of(
-        data, data + length, [](char c) { return c >= 'A' && c <= 'Z'; });
+    const bool is_lowercase = memcmp(data, lowercase.data(), length) == 0;
     return {static_cast<uint8_t>(is_lowercase ? 2 + 2 * i : 0), known.flag};
   }
   return {};
