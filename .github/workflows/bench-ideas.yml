@@ -42,15 +42,17 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             base=$(git rev-parse HEAD^1)
             sides='["base","new"]'
+            extra='[]'
           else
             base=$head
             sides='["base"]'
+            extra='["macos-arm64"]'
           fi
           {
             echo "head=$head"
             echo "base=$base"
             echo "sides=$sides"
-            jq -r '"platforms=\(.platforms | tojson)", "groups=\(.groups | tojson)"' .github/bench/config.json
+            jq -r --argjson extra "$extra" '"platforms=\(.platforms + $extra | unique | tojson)", "groups=\(.groups | tojson)"' .github/bench/config.json
           } >> "$GITHUB_OUTPUT"
 
   build:
