@@ -515,6 +515,68 @@ int StreamBase::WriteString(const FunctionCallbackInfo<Value>& args) {
   return FinishWrite(args, res, lazy_req);
 }
 
+int StreamBase::WriteHeadAndBody(const FunctionCallbackInfo<Value>& args) {
+  Isolate* isolate = args.GetIsolate();
+  CHECK(args[0]->IsString());
+  CHECK(args[1]->IsString() || args[1]->IsArrayBufferView());
+  CHECK(args[2]->IsBoolean());
+
+  Local<String> head = args[0].As<String>();
+  const enum encoding enc = args[2]->IsTrue() ? UTF8 : LATIN1;
+
+  size_t head_storage;
+  size_t body_storage;
+  if (!StringBytes::StorageSize(isolate, head, enc).To(&head_storage)) {
+    return -1;
+  }
+  if (args[1]->IsArrayBufferView()) {
+    body_storage = args[1].As<ArrayBufferView>()->ByteLength();
+  } else if (!StringBytes::StorageSize(isolate, args[1], enc)
+                  .To(&body_storage)) {
+    return -1;
+  }
+  if (head_storage + body_storage > INT_MAX) return UV_ENOBUFS;
+
+  MaybeStackBuffer<char, 16384> storage(head_storage + body_storage);
+  size_t size =
+      WriteStringWithoutFlattening(isolate, *storage, head_storage, head, enc);
+  if (args[1]->IsString()) {
+    size += WriteStringWithoutFlattening(
+        isolate, *storage + size, body_storage, args[1].As<String>(), enc);
+  } else {
+    ArrayBufferViewContents<char> body(args[1]);
+    if (body.length() > 0) {
+      memcpy(*storage + size, body.data(), body.length());
+      size += body.length();
+    }
+  }
+
+  uv_buf_t buf = uv_buf_init(*storage, size);
+  size_t synchronously_written = 0;
+  if (HasDoTryWrite()) {
+    uv_buf_t* bufs = &buf;
+    size_t count = 1;
+    const int err = DoTryWrite(&bufs, &count);
+    synchronously_written = count == 0 ? size : size - buf.len;
+    bytes_written_ += synchronously_written;
+
+    if (err != 0 || count == 0) {
+      SetWriteResult(StreamWriteResult{false, err, nullptr, size, {}});
+      return err;
+    }
+    CHECK_EQ(count, 1);
+  }
+
+  std::unique_ptr<BackingStore> bs = ArrayBuffer::NewBackingStore(
+      isolate, buf.len, BackingStoreInitializationMode::kUninitialized);
+  memcpy(bs->Data(), buf.base, buf.len);
+  buf.base = static_cast<char*>(bs->Data());
+
+  StreamWriteResult res = Write(&buf, 1, nullptr, Local<Object>(), true);
+  res.bytes += synchronously_written;
+  if (res.wrap != nullptr) res.wrap->SetBackingStore(std::move(bs));
+  return FinishWrite(args, res, true);
+}
 
 MaybeLocal<Value> StreamBase::CallJSOnreadMethod(ssize_t nread,
                                                  Local<ArrayBuffer> ab,
@@ -655,6 +717,8 @@ void StreamBase::AddMethods(IsolateData* isolate_data,
                  t,
                  "writeLatin1String",
                  JSMethod<&StreamBase::WriteString<LATIN1>>);
+  SetProtoMethod(
+      isolate, t, "writeHeadAndBody", JSMethod<&StreamBase::WriteHeadAndBody>);
   t->PrototypeTemplate()->Set(FIXED_ONE_BYTE_STRING(isolate, "isStreamBase"),
                               True(isolate));
   AddAccessor(isolate,
@@ -687,6 +751,7 @@ void StreamBase::RegisterExternalReferences(
   registry->Register(JSMethod<&StreamBase::WriteString<UTF8>>);
   registry->Register(JSMethod<&StreamBase::WriteString<UCS2>>);
   registry->Register(JSMethod<&StreamBase::WriteString<LATIN1>>);
+  registry->Register(JSMethod<&StreamBase::WriteHeadAndBody>);
   registry->Register(
       BaseObject::InternalFieldGet<StreamBase::kOnReadFunctionField>);
   registry->Register(
