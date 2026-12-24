@@ -38,6 +38,7 @@
 #include "tracing/trace_event.h"
 
 #include "req_wrap-inl.h"
+#include "resolution_cache.h"
 #include "stream_base-inl.h"
 #include "string_bytes.h"
 #include "threadpoolwork-inl.h"
@@ -5848,6 +5849,21 @@ void BindingData::RegisterExternalReferences(
   registry->Register(BindingData::LegacyMainResolve);
 }
 
+template <v8::FunctionCallback callback>
+static void Mutating(const FunctionCallbackInfo<Value>& args) {
+  callback(args);
+  ResolutionCache::NotifyFileSystemMutation();
+}
+
+template <v8::FunctionCallback callback>
+static void MutatingOpen(const FunctionCallbackInfo<Value>& args) {
+  callback(args);
+  constexpr int kWriteFlags = UV_FS_O_WRONLY | UV_FS_O_RDWR | UV_FS_O_CREAT;
+  if ((args[1].As<Int32>()->Value() & kWriteFlags) != 0) {
+    ResolutionCache::NotifyFileSystemMutation();
+  }
+}
+
 static void CreatePerIsolateProperties(IsolateData* isolate_data,
                                        Local<ObjectTemplate> target) {
   Isolate* isolate = isolate_data->isolate();
@@ -5859,18 +5875,18 @@ static void CreatePerIsolateProperties(IsolateData* isolate_data,
   SetMethod(isolate, target, "access", Access);
   SetMethod(isolate, target, "close", Close);
   SetMethod(isolate, target, "existsSync", ExistsSync);
-  SetMethod(isolate, target, "open", Open);
-  SetMethod(isolate, target, "openFileHandle", OpenFileHandle);
+  SetMethod(isolate, target, "open", MutatingOpen<Open>);
+  SetMethod(isolate, target, "openFileHandle", MutatingOpen<OpenFileHandle>);
   SetMethod(isolate, target, "read", Read);
   SetMethod(isolate, target, "readFileUtf8", ReadFileUtf8);
   SetMethod(isolate, target, "readBuffers", ReadBuffers);
   SetMethod(isolate, target, "fdatasync", Fdatasync);
   SetMethod(isolate, target, "fsync", Fsync);
-  SetMethod(isolate, target, "rename", Rename);
+  SetMethod(isolate, target, "rename", Mutating<Rename>);
   SetMethod(isolate, target, "ftruncate", FTruncate);
-  SetMethod(isolate, target, "rmdir", RMDir);
-  SetMethod(isolate, target, "rmSync", RmSync);
-  SetMethod(isolate, target, "mkdir", MKDir);
+  SetMethod(isolate, target, "rmdir", Mutating<RMDir>);
+  SetMethod(isolate, target, "rmSync", Mutating<RmSync>);
+  SetMethod(isolate, target, "mkdir", Mutating<MKDir>);
   SetMethod(isolate, target, "readdir", ReadDir);
   SetMethod(isolate, target, "readdirRecursive", ReadDirRecursive);
   SetMethod(isolate, target, "internalModuleStat", InternalModuleStat);
@@ -5878,16 +5894,16 @@ static void CreatePerIsolateProperties(IsolateData* isolate_data,
   SetMethod(isolate, target, "lstat", LStat);
   SetMethod(isolate, target, "fstat", FStat);
   SetMethod(isolate, target, "statfs", StatFs);
-  SetMethod(isolate, target, "link", Link);
-  SetMethod(isolate, target, "symlink", Symlink);
+  SetMethod(isolate, target, "link", Mutating<Link>);
+  SetMethod(isolate, target, "symlink", Mutating<Symlink>);
   SetMethod(isolate, target, "readlink", ReadLink);
-  SetMethod(isolate, target, "unlink", Unlink);
+  SetMethod(isolate, target, "unlink", Mutating<Unlink>);
   SetMethod(isolate, target, "writeBuffer", WriteBuffer);
   SetMethod(isolate, target, "writeBuffers", WriteBuffers);
   SetMethod(isolate, target, "writeString", WriteString);
-  SetMethod(isolate, target, "writeFileUtf8", WriteFileUtf8);
+  SetMethod(isolate, target, "writeFileUtf8", Mutating<WriteFileUtf8>);
   SetMethod(isolate, target, "realpath", RealPath);
-  SetMethod(isolate, target, "copyFile", CopyFile);
+  SetMethod(isolate, target, "copyFile", Mutating<CopyFile>);
 
   SetMethod(isolate, target, "chmod", Chmod);
   SetMethod(isolate, target, "fchmod", FChmod);
@@ -5900,21 +5916,22 @@ static void CreatePerIsolateProperties(IsolateData* isolate_data,
   SetMethod(isolate, target, "futimes", FUTimes);
   SetMethod(isolate, target, "lutimes", LUTimes);
 
-  SetMethod(isolate, target, "mkdtemp", Mkdtemp);
-  SetMethod(isolate, target, "mkstemp", Mkstemp);
+  SetMethod(isolate, target, "mkdtemp", Mutating<Mkdtemp>);
+  SetMethod(isolate, target, "mkstemp", Mutating<Mkstemp>);
 
 #ifdef _WIN32
   SetMethod(isolate, target, "handleToFd", HandleToFd);
 #endif
 
   SetMethod(isolate, target, "cpSyncCheckPaths", CpSyncCheckPaths);
-  SetMethod(isolate, target, "cpSyncOverrideFile", CpSyncOverrideFile);
-  SetMethod(isolate, target, "cpSyncCopyDir", CpSyncCopyDir);
+  SetMethod(
+      isolate, target, "cpSyncOverrideFile", Mutating<CpSyncOverrideFile>);
+  SetMethod(isolate, target, "cpSyncCopyDir", Mutating<CpSyncCopyDir>);
 
   Local<FunctionTemplate> cpj = NewFunctionTemplate(isolate, CpDirJob::New);
   cpj->InstanceTemplate()->SetInternalFieldCount(CpDirJob::kInternalFieldCount);
   cpj->Inherit(AsyncWrap::GetConstructorTemplate(isolate_data));
-  SetProtoMethod(isolate, cpj, "run", CpDirJob::Run);
+  SetProtoMethod(isolate, cpj, "run", Mutating<CpDirJob::Run>);
   SetConstructorFunction(isolate, target, "CpDirJob", cpj);
 
   StatWatcher::CreatePerIsolateProperties(isolate_data, target);
@@ -6011,22 +6028,22 @@ void RegisterExternalReferences(ExternalReferenceRegistry* registry) {
   registry->Register(GetFormatOfExtensionlessFile);
   registry->Register(Close);
   registry->Register(ExistsSync);
-  registry->Register(Open);
+  registry->Register(MutatingOpen<Open>);
   registry->Register(ReadFileJob::New);
   registry->Register(ReadFileJob::Run);
   registry->Register(WriteFileJob::New);
   registry->Register(WriteFileJob::Run);
-  registry->Register(OpenFileHandle);
+  registry->Register(MutatingOpen<OpenFileHandle>);
   registry->Register(Read);
   registry->Register(ReadFileUtf8);
   registry->Register(ReadBuffers);
   registry->Register(Fdatasync);
   registry->Register(Fsync);
-  registry->Register(Rename);
+  registry->Register(Mutating<Rename>);
   registry->Register(FTruncate);
-  registry->Register(RMDir);
-  registry->Register(RmSync);
-  registry->Register(MKDir);
+  registry->Register(Mutating<RMDir>);
+  registry->Register(Mutating<RmSync>);
+  registry->Register(Mutating<MKDir>);
   registry->Register(ReadDir);
   registry->Register(ReadDirRecursive);
   registry->Register(InternalModuleStat);
@@ -6034,22 +6051,22 @@ void RegisterExternalReferences(ExternalReferenceRegistry* registry) {
   registry->Register(LStat);
   registry->Register(FStat);
   registry->Register(StatFs);
-  registry->Register(Link);
-  registry->Register(Symlink);
+  registry->Register(Mutating<Link>);
+  registry->Register(Mutating<Symlink>);
   registry->Register(ReadLink);
-  registry->Register(Unlink);
+  registry->Register(Mutating<Unlink>);
   registry->Register(WriteBuffer);
   registry->Register(WriteBuffers);
   registry->Register(WriteString);
-  registry->Register(WriteFileUtf8);
+  registry->Register(Mutating<WriteFileUtf8>);
   registry->Register(RealPath);
-  registry->Register(CopyFile);
+  registry->Register(Mutating<CopyFile>);
 
   registry->Register(CpSyncCheckPaths);
-  registry->Register(CpSyncOverrideFile);
-  registry->Register(CpSyncCopyDir);
+  registry->Register(Mutating<CpSyncOverrideFile>);
+  registry->Register(Mutating<CpSyncCopyDir>);
   registry->Register(CpDirJob::New);
-  registry->Register(CpDirJob::Run);
+  registry->Register(Mutating<CpDirJob::Run>);
 
   registry->Register(Chmod);
   registry->Register(FChmod);
@@ -6062,8 +6079,8 @@ void RegisterExternalReferences(ExternalReferenceRegistry* registry) {
   registry->Register(FUTimes);
   registry->Register(LUTimes);
 
-  registry->Register(Mkdtemp);
-  registry->Register(Mkstemp);
+  registry->Register(Mutating<Mkdtemp>);
+  registry->Register(Mutating<Mkstemp>);
 #ifdef _WIN32
   registry->Register(HandleToFd);
 #endif

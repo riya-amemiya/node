@@ -15,6 +15,7 @@
 #include "node_binding.h"
 #include "node_errors.h"
 #include "node_internals.h"
+#include "resolution_cache.h"
 #include "util.h"
 
 namespace node {
@@ -645,6 +646,7 @@ void DynamicLibrary::New(const FunctionCallbackInfo<Value>& args) {
 
   CHECK(lib->is_closed());
   // Open the library
+  ResolutionCache::DisableMemoization();
   const bool opened = uv_dlopen(library_path, &lib->lib_) == 0;
   image.AfterOpen(opened,
                   opened ? static_cast<void*>(lib->lib_.handle) : nullptr);

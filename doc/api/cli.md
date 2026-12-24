@@ -4300,8 +4300,8 @@ changes:
     description: This feature is no longer experimental.
 -->
 
-Enable the [module compile cache][] for the Node.js instance. See the documentation of
-[module compile cache][] for details.
+Store the [module compile cache][] in `dir` instead of the default directory. See the
+documentation of [module compile cache][] for details.
 
 ### `NODE_COMPILE_CACHE_PORTABLE=1`
 

@@ -6,6 +6,7 @@
 #include "node_external_reference.h"
 #include "node_url_pattern.h"
 #include "permission/permission.h"
+#include "resolution_cache.h"
 #include "util.h"
 
 #include <cstdlib>
@@ -782,6 +783,7 @@ static void DLOpenImpl(const FunctionCallbackInfo<Value>& args,
   }
   THROW_IF_INSUFFICIENT_PERMISSIONS(
       env, permission::PermissionScope::kAddon, "");
+  ResolutionCache::DisableMemoization();
 
   auto context = env->context();
 

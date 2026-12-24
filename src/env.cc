@@ -11,11 +11,13 @@
 #include "node_diagnostics_channel.h"
 #include "node_dotenv.h"
 #include "node_errors.h"
+#include "node_file.h"
 #include "node_file_utils.h"
 #include "node_internals.h"
 #include "node_options-inl.h"
 #include "node_process-inl.h"
 #include "node_profiling.h"
+#include "node_sea.h"
 #include "node_snapshotable.h"
 #include "node_v8_platform-inl.h"
 #include "node_worker.h"
@@ -30,6 +32,11 @@
 #include "v8-cppgc.h"
 #include "v8-profiler.h"
 #include "v8-sandbox.h"  // v8::Object::Wrap(), v8::Object::Unwrap()
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -1410,10 +1417,71 @@ void Environment::InitializeLibuv() {
   env_handle_initialized_ = true;
 }
 
+namespace {
+
+std::string GetDefaultCompileCacheDir(Environment* env) {
+#ifdef _WIN32
+  std::string dir;
+  if (!credentials::SafeGetenv("LOCALAPPDATA", &dir, env) || dir.empty()) {
+    return {};
+  }
+  return dir + "\\node\\compile-cache";
+#else
+  std::string base;
+  std::string dir;
+  if (credentials::SafeGetenv("XDG_CACHE_HOME", &base, env) &&
+      base.starts_with('/')) {
+    dir = base;
+  } else if (credentials::SafeGetenv("HOME", &base, env) &&
+             base.starts_with('/')) {
+#ifdef __APPLE__
+    dir = base + "/Library/Caches";
+#else
+    dir = base + "/.cache";
+#endif  // __APPLE__
+  } else {
+    return {};
+  }
+  dir += "/node/compile-cache";
+
+  const auto is_private = [](const std::string& path) {
+    uv_fs_t req;
+    const int err = uv_fs_stat(nullptr, &req, path.c_str(), nullptr);
+    const uint64_t uid = req.statbuf.st_uid;
+    const uint64_t mode = req.statbuf.st_mode;
+    uv_fs_req_cleanup(&req);
+    return err == 0 && uid == geteuid() && (mode & (S_IWGRP | S_IWOTH)) == 0;
+  };
+  if (is_private(dir)) return dir;
+  if (!is_private(base)) return {};
+  fs::FSReqWrapSync req_wrap;
+  if (fs::MKDirpSync(nullptr, &req_wrap.req, dir, S_IRWXU, nullptr) != 0 ||
+      !is_private(dir)) {
+    return {};
+  }
+  return dir;
+#endif  // _WIN32
+}
+
+}  // namespace
+
 void Environment::InitializeCompileCache() {
   std::string dir_from_env;
   if (!credentials::SafeGetenv("NODE_COMPILE_CACHE", &dir_from_env, this) ||
       dir_from_env.empty()) {
+    std::string disabled;
+    if (!owns_process_state() || permission()->enabled() ||
+        isolate_data()->is_building_snapshot() || sea::IsSingleExecutable() ||
+        options()->debug_options().inspector_enabled ||
+        options()->test_runner_coverage ||
+        credentials::SafeGetenv(
+            "NODE_DISABLE_COMPILE_CACHE", &disabled, this)) {
+      return;
+    }
+    const std::string dir = GetDefaultCompileCacheDir(this);
+    if (!dir.empty()) {
+      EnableCompileCache(dir, EnableOption::DEFAULT, std::string(), true);
+    }
     return;
   }
   std::string portable_env;
@@ -1438,7 +1506,8 @@ void Environment::InitializeCompileCache() {
 CompileCacheEnableResult Environment::EnableCompileCache(
     const std::string& cache_dir,
     EnableOption option,
-    const std::string& key_root) {
+    const std::string& key_root,
+    bool is_default) {
   CompileCacheEnableResult result;
   std::string disable_env;
   const char* disabled_reason = nullptr;
@@ -1462,17 +1531,24 @@ CompileCacheEnableResult Environment::EnableCompileCache(
     return result;
   }
 
-  if (!compile_cache_handler_) {
+  if (!compile_cache_handler_ || (is_default_compile_cache_ && !is_default)) {
     std::unique_ptr<CompileCacheHandler> handler =
         std::make_unique<CompileCacheHandler>(this);
     result = handler->Enable(this, cache_dir, option, key_root);
     if (result.status == CompileCacheEnableStatus::ENABLED) {
+      if (compile_cache_handler_) {
+        if (resolution_cache_) resolution_cache_->Persist();
+        resolution_cache_.reset();
+        replaced_compile_cache_handler_ = std::move(compile_cache_handler_);
+      } else {
+        AtExit(
+            [](void* env) {
+              static_cast<Environment*>(env)->FlushCompileCache();
+            },
+            this);
+      }
       compile_cache_handler_ = std::move(handler);
-      AtExit(
-          [](void* env) {
-            static_cast<Environment*>(env)->FlushCompileCache();
-          },
-          this);
+      is_default_compile_cache_ = is_default;
     }
     if (!result.message.empty()) {
       Debug(this,
@@ -1491,7 +1567,27 @@ void Environment::FlushCompileCache() {
   if (!compile_cache_handler_ || compile_cache_handler_->cache_dir().empty()) {
     return;
   }
+  if (replaced_compile_cache_handler_) {
+    replaced_compile_cache_handler_->Persist();
+  }
   compile_cache_handler_->Persist();
+  if (resolution_cache_) resolution_cache_->Persist();
+}
+
+void Environment::SetResolutionCacheKey(std::string&& key) {
+  resolution_cache_key_ = std::move(key);
+}
+
+ResolutionCache* Environment::resolution_cache() {
+  if (!resolution_cache_ && !resolution_cache_key_.empty() &&
+      compile_cache_handler_ && !compile_cache_handler_->portable()) {
+    resolution_cache_ =
+        std::make_unique<ResolutionCache>(this,
+                                          compile_cache_handler_->cache_dir(),
+                                          resolution_cache_key_,
+                                          compile_cache_handler_->read_only());
+  }
+  return resolution_cache_.get();
 }
 
 void Environment::ExitEnv(StopFlags::Flags flags) {

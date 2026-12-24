@@ -518,13 +518,18 @@ import('node:fs').then((esmFS) => {
 <!-- YAML
 added: v22.1.0
 changes:
+  - version: REPLACEME
+    pr-url: https://github.com/nodejs/node/pull/00000
+    description: The compile cache is enabled by default, and also stores the
+                 results of module resolution.
   - version: v22.8.0
     pr-url: https://github.com/nodejs/node/pull/54501
     description: add initial JavaScript APIs for runtime access.
 -->
 
-The module compile cache can be enabled either using the [`module.enableCompileCache()`][]
-method or the [`NODE_COMPILE_CACHE=dir`][] environment variable. After it is enabled,
+The module compile cache is enabled by default in the [default directory][]. A different
+directory can be selected either using the [`module.enableCompileCache()`][] method or the
+[`NODE_COMPILE_CACHE=dir`][] environment variable. When it is enabled,
 whenever Node.js compiles a CommonJS, an ECMAScript Module, a TypeScript module, or a
 WebAssembly module, it will use on-disk [V8 code cache][] persisted in the specified
 directory to speed up the compilation.
@@ -534,13 +539,13 @@ graph may get a significant speedup if the contents of the modules do not change
 To clean up the generated compile cache on disk, simply remove the cache directory. The cache
 directory will be recreated the next time the same directory is used for compile cache
 storage. To avoid filling up the disk with stale cache, it is recommended to use a directory
-under the [`os.tmpdir()`][]. If the compile cache is enabled by a call to
+under the [`os.tmpdir()`][] when selecting one. If the compile cache is enabled by a call to
 [`module.enableCompileCache()`][] without specifying the `directory`, Node.js will use
 the [`NODE_COMPILE_CACHE=dir`][] environment variable if it's set, or defaults
 to `path.join(os.tmpdir(), 'node-compile-cache')` otherwise. To locate the compile cache
 directory used by a running Node.js instance, use [`module.getCompileCacheDir()`][].
 
-The enabled module compile cache can be disabled by the [`NODE_DISABLE_COMPILE_CACHE=1`][]
+The module compile cache can be disabled by the [`NODE_DISABLE_COMPILE_CACHE=1`][]
 environment variable. This can be useful when the compile cache leads to unexpected or
 undesired behaviors (e.g. less precise test coverage).
 
@@ -555,6 +560,46 @@ The compile cache layout on disk is an implementation detail and should not be
 relied upon. The compile cache generated is typically only reusable in the same
 version of Node.js, and should be not assumed to be compatible across different
 versions of Node.js.
+
+### Default directory of the compile cache
+
+Unless another directory is selected, the compile cache is stored in:
+
+* `$XDG_CACHE_HOME/node/compile-cache` if `XDG_CACHE_HOME` is an absolute path,
+* `~/Library/Caches/node/compile-cache` on macOS,
+* `%LOCALAPPDATA%\node\compile-cache` on Windows,
+* `~/.cache/node/compile-cache` otherwise.
+
+Because the code in the cache is executed, the default directory is only used if it
+belongs to the current user and no other user can write to it. On Windows, this relies on
+the permissions of `%LOCALAPPDATA%`. The default directory is also not used:
+
+* in [`Worker`][] threads,
+* in [single executable applications][],
+* when the [Permission Model][] is enabled,
+* when the inspector is enabled by a command-line option, because breakpoints may be less
+  precise in functions that are deserialized from the code cache.
+
+Calling [`module.enableCompileCache()`][] when the compile cache is stored in the default
+directory switches to the selected directory for the modules that are loaded afterwards.
+
+### Module resolution in the compile cache
+
+When Node.js is started with a file as the entry point, the compile cache also stores which
+files the specifiers in `import` and `require()` were resolved to, separately for every entry
+point. The next time, Node.js reuses a result after checking that the directories,
+symbolic links, and `package.json` files that it depends on have not changed, instead of
+looking for the module again. For example, adding a file or a package that takes precedence
+over the one that was found before invalidates the result.
+
+Results are not stored:
+
+* on Windows,
+* when the portable mode, [`--experimental-package-map`][], or the [Permission Model][] is
+  enabled,
+* for modules that are resolved by [customization hooks][] without calling the default
+  resolver, or after functions of the CommonJS loader or `fs.realpathSync()` have been
+  replaced.
 
 ### Portability of the compile cache
 
@@ -663,7 +708,8 @@ The following constants are returned as the `status` field in the object returne
     <td>
       The compile cache has already been enabled before, either by a previous call to
       <code>module.enableCompileCache()</code>, or by the <code>NODE_COMPILE_CACHE=dir</code>
-      environment variable. The directory used to store the
+      environment variable. This is not returned when only the default directory was in
+      use. The directory used to store the
       compile cache will be returned in the <code>directory</code> field in the
       returned object.
     </td>
@@ -1609,12 +1655,14 @@ returned object contains the following keys:
 [Customization hooks]: #customization-hooks
 [ECMA-262 spec considerations]: #ecma-262-spec-considerations
 [ES Modules]: esm.md
+[Permission Model]: permissions.md#permission-model
 [Source Map]: https://tc39.es/ecma426/
 [Source map format]: https://tc39.es/ecma426/#sec-source-map-format
 [V8 JavaScript code coverage]: https://v8project.blogspot.com/2017/12/javascript-code-coverage.html
 [V8 code cache]: https://v8.dev/blog/code-caching-for-devs
 [`"exports"`]: packages.md#exports
 [`--enable-source-maps`]: cli.md#--enable-source-maps
+[`--experimental-package-map`]: cli.md#--experimental-package-mappath
 [`--experimental-test-coverage`]: cli.md#--experimental-test-coverage
 [`--import`]: cli.md#--importmodule
 [`--require`]: cli.md#-r---require-module
@@ -1627,6 +1675,7 @@ returned object contains the following keys:
 [`Object.freeze()`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/freeze
 [`SourceMap`]: #class-modulesourcemap
 [`TextDecoder`]: globals.md#class-textdecoder
+[`Worker`]: worker_threads.md#class-worker
 [`module.constants.compileCacheStatus`]: #moduleconstantscompilecachestatus
 [`module.enableCompileCache()`]: #moduleenablecompilecacheoptions
 [`module.flushCompileCache()`]: #moduleflushcompilecache
@@ -1636,6 +1685,7 @@ returned object contains the following keys:
 [`module.setSourceMapsSupport()`]: #modulesetsourcemapssupportenabled-options
 [`os.tmpdir()`]: os.md#ostmpdir
 [accepted final formats]: #accepted-final-formats-returned-by-load
+[default directory]: #default-directory-of-the-compile-cache
 [deregistration of customization hooks]: #deregistration-of-customization-hooks
 [hook functions]: #hook-functions-accepted-by-moduleregisterhooks
 [hooks]: #customization-hooks
@@ -1643,6 +1693,7 @@ returned object contains the following keys:
 [module compile cache]: #module-compile-cache
 [realm]: https://tc39.es/ecma262/#realm
 [resolve hook]: #resolvespecifier-context-nextresolve
+[single executable applications]: single-executable-applications.md
 [source map include directives]: https://tc39.es/ecma426/#sec-linking-generated-code
 [the `module` object]: modules.md#the-module-object
 [the documentation of `Worker`]: worker_threads.md#new-workerfilename-options

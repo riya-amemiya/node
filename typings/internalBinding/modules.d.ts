@@ -32,5 +32,8 @@ export interface ModulesBinding {
   enableCompileCache(path?: string): { status: number, message?: string, directory?: string }
   getCompileCacheDir(): string | undefined
   flushCompileCache(keepDeserializedCache?: boolean): void
+  setResolutionCacheKey(key: string): void
+  lookupResolution(key: string): string | undefined | null
+  recordResolution(key: string, result: string, probes: (number | string)[]): void
   clearPackageJSONCache(path: string): boolean
 }

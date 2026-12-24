@@ -115,6 +115,7 @@ class CompileCacheHandler {
   void MaybeSave(CompileCacheEntry* entry, std::string_view transpiled);
   std::string_view cache_dir() { return compile_cache_dir_; }
   bool read_only() const { return read_only_; }
+  bool portable() const { return HasOption(portable_, EnableOption::PORTABLE); }
 
  private:
   void ReadCacheFile(CompileCacheEntry* entry);

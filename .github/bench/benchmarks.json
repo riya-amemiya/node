@@ -30,6 +30,7 @@
   ],
   "startup": [
     { "category": "misc", "filter": "startup-core.js", "runs": 20, "set": ["mode=process"] },
+    { "category": "misc", "filter": "startup-dependencies.js", "runs": 20, "set": ["packages=200"] },
     { "category": "esm", "filter": "startup-esm-graph.js", "runs": 20, "set": ["modules=500"] },
     { "category": "module", "filter": "module-loader.js", "runs": 20, "set": ["name=/index.js", "dir=rel", "n=1", "cache=false"] }
   ],

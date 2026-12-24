@@ -25,6 +25,7 @@
 #include "node_errors.h"
 #include "node_external_reference.h"
 #include "node_internals.h"
+#include "resolution_cache.h"
 #include "string_bytes.h"
 #include "util-inl.h"
 
@@ -400,7 +401,9 @@ void SyncProcessRunner::Spawn(const FunctionCallbackInfo<Value>& args) {
   env->PrintSyncTrace();
   SyncProcessRunner p(env);
   Local<Value> result;
-  if (!p.Run(args[0]).ToLocal(&result)) return;
+  const bool finished = p.Run(args[0]).ToLocal(&result);
+  ResolutionCache::NotifyFileSystemMutation();
+  if (!finished) return;
   args.GetReturnValue().Set(result);
 }
 

@@ -47,6 +47,7 @@
 #include "node_snapshotable.h"
 #include "permission/permission.h"
 #include "req_wrap.h"
+#include "resolution_cache.h"
 #include "util.h"
 #include "uv.h"
 #include "v8-external-memory-accounter.h"
@@ -1225,13 +1226,21 @@ class Environment final : public MemoryRetainer {
   inline CompileCacheHandler* compile_cache_handler();
   inline bool use_compile_cache() const;
   void InitializeCompileCache();
-  // Enable built-in compile cache if it has not yet been enabled.
+  // Enable built-in compile cache if it has not yet been enabled, or if only
+  // the default one has been.
   // The cache will be persisted to disk on exit.
   CompileCacheEnableResult EnableCompileCache(
       const std::string& cache_dir,
       EnableOption option,
-      const std::string& key_root = std::string());
+      const std::string& key_root = std::string(),
+      bool is_default = false);
   void FlushCompileCache();
+
+  // The key identifies the entry point and everything other than the file
+  // system that the result of resolving a module depends on.
+  void SetResolutionCacheKey(std::string&& key);
+  // Returns nullptr when there is no key or no compile cache directory.
+  ResolutionCache* resolution_cache();
 
   void RunAndClearNativeImmediates(bool only_refed = false);
   void RunAndClearInterrupts();
@@ -1373,6 +1382,11 @@ class Environment final : public MemoryRetainer {
 #endif  // HAVE_INSPECTOR
 
   std::unique_ptr<CompileCacheHandler> compile_cache_handler_;
+  // The default handler after it was replaced by an explicitly enabled one.
+  std::unique_ptr<CompileCacheHandler> replaced_compile_cache_handler_;
+  bool is_default_compile_cache_ = false;
+  std::string resolution_cache_key_;
+  std::unique_ptr<ResolutionCache> resolution_cache_;
   std::shared_ptr<EnvironmentOptions> options_;
   // options_ contains debug options parsed from CLI arguments,
   // while inspector_host_port_ stores the actual inspector host

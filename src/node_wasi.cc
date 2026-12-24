@@ -7,6 +7,7 @@
 #include "node_errors.h"
 #include "node_mem-inl.h"
 #include "permission/permission.h"
+#include "resolution_cache.h"
 #include "util-inl.h"
 #include "uv.h"
 #include "uvwasi.h"
@@ -120,6 +121,7 @@ void WASI::DecreaseAllocatedSize(size_t size) {
 }
 
 void WASI::New(const FunctionCallbackInfo<Value>& args) {
+  ResolutionCache::DisableMemoization();
   CHECK(args.IsConstructCall());
   CHECK_EQ(args.Length(), 4);
   CHECK(args[0]->IsArray());
