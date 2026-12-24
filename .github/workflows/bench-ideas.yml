@@ -117,7 +117,7 @@ jobs:
         if: steps.binary.outputs.cache-hit != 'true'
         run: |
           rustup override set "$RUSTC_VERSION"
-          .github/bench/build.sh
+          .github/bench/build.sh $CONFIG_FLAGS
           ccache -s
           tar -czf node.tar.gz -C out/Release node
         env:

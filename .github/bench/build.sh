@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eux
 
-./configure --ninja $CONFIG_FLAGS
+./configure --ninja "$@"
 make -j4
