@@ -41,7 +41,7 @@ if (process.argv[2] === 'child') {
 
   const testFixturesDir = fixtures.path(path.basename(__filename, '.js'));
 
-  const env = { ...process.env };
+  const env = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' };
   // Unset NODE_PATH.
   delete env.NODE_PATH;
 
