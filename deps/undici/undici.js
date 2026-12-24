@@ -4414,7 +4414,11 @@ var require_util2 = __commonJS({
       const errorSteps = processBodyError;
       try {
         const reader = body.stream.getReader();
-        readAllBytes(reader, successSteps, errorSteps);
+        if (body.collect) {
+          readCollectedBytes(reader, body.collect(), successSteps, errorSteps);
+        } else {
+          readAllBytes(reader, successSteps, errorSteps);
+        }
       } catch (e) {
         errorSteps(e);
       }
@@ -4453,6 +4457,20 @@ var require_util2 = __commonJS({
       }
     }
     __name(readAllBytes, "readAllBytes");
+    async function readCollectedBytes(reader, chunks, successSteps, failureSteps) {
+      try {
+        await reader.read();
+        if (chunks.length === 1) {
+          successSteps(chunks[0], false);
+        } else {
+          const bytes = Buffer.concat(chunks);
+          successSteps(bytes, bytes.byteLength === bytes.buffer.byteLength);
+        }
+      } catch (e) {
+        failureSteps(e);
+      }
+    }
+    __name(readCollectedBytes, "readCollectedBytes");
     function urlIsLocal(url) {
       assert("protocol" in url);
       const protocol = url.protocol;
@@ -7184,6 +7202,7 @@ Content-Type: ${value.type || "application/octet-stream"}\r
     function cloneBody(body) {
       const { 0: out1, 1: out2 } = ReadableStreamTee?.(body.stream, true) ?? body.stream.tee();
       body.stream = out1;
+      body.collect = null;
       return {
         stream: out2,
         length: body.length,
@@ -7205,8 +7224,8 @@ Content-Type: ${value.type || "application/octet-stream"}\r
           }, brandCheck, getInternalState);
         },
         arrayBuffer() {
-          return consumeBody(this, (bytes) => {
-            return new Uint8Array(bytes).buffer;
+          return consumeBody(this, (bytes, ownsBuffer) => {
+            return ownsBuffer ? bytes.buffer : new Uint8Array(bytes).buffer;
           }, brandCheck, getInternalState);
         },
         text() {
@@ -7242,8 +7261,8 @@ Content-Type: ${value.type || "application/octet-stream"}\r
           }, brandCheck, getInternalState);
         },
         bytes() {
-          return consumeBody(this, (bytes) => {
-            return new Uint8Array(bytes);
+          return consumeBody(this, (bytes, ownsBuffer) => {
+            return new Uint8Array(ownsBuffer ? bytes.buffer : bytes);
           }, brandCheck, getInternalState);
         },
         textStream() {
@@ -7289,9 +7308,9 @@ Content-Type: ${value.type || "application/octet-stream"}\r
       }
       const promise = Promise.withResolvers();
       const errorSteps = promise.reject;
-      const successSteps = /* @__PURE__ */ __name((data) => {
+      const successSteps = /* @__PURE__ */ __name((data, ownsBuffer) => {
         try {
-          promise.resolve(convertBytesToJSValue(data));
+          promise.resolve(convertBytesToJSValue(data, ownsBuffer));
         } catch (e) {
           errorSteps(e);
         }
@@ -15419,6 +15438,10 @@ var require_fetch = __commonJS({
         } else {
           const iterator = body[Symbol.asyncIterator]();
           fetchParams.controller.next = () => iterator.next();
+          fetchParams.controller.collect = (onChunk, onEnd) => {
+            body.on("data", onChunk);
+            finished(body, { writable: false }, onEnd);
+          };
           response = makeResponse({ status, statusText, headersList });
         }
       } catch (err) {
@@ -15446,7 +15469,7 @@ var require_fetch = __commonJS({
           type: "bytes"
         }
       );
-      response.body = { stream, source: null, length: null };
+      response.body = { stream, source: null, length: null, collect: collectBody };
       if (!fetchParams.controller.resume) {
         fetchParams.controller.on("terminated", onAborted);
       }
@@ -15491,6 +15514,25 @@ var require_fetch = __commonJS({
           }
         }
       };
+      function collectBody() {
+        const chunks = [];
+        fetchParams.controller.resume = () => new Promise((resolve) => {
+          fetchParams.controller.collect((chunk) => {
+            timingInfo.decodedBodySize += chunk.byteLength;
+            chunks.push(chunk);
+          }, (err) => {
+            if (err) {
+              fetchParams.controller.terminate(err);
+            } else if (!isCancelled(fetchParams)) {
+              readableStreamClose(fetchParams.controller.controller);
+              finalizeResponse(fetchParams, response);
+            }
+            resolve();
+          });
+        });
+        return chunks;
+      }
+      __name(collectBody, "collectBody");
       function onAborted(reason) {
         if (isAborted(fetchParams)) {
           response.aborted = true;

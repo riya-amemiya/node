@@ -962,7 +962,11 @@ function fullyReadBody (body, processBody, processBodyError) {
     const reader = body.stream.getReader()
 
     // 5. Read all bytes from reader, given successSteps and errorSteps.
-    readAllBytes(reader, successSteps, errorSteps)
+    if (body.collect) {
+      readCollectedBytes(reader, body.collect(), successSteps, errorSteps)
+    } else {
+      readAllBytes(reader, successSteps, errorSteps)
+    }
   } catch (e) {
     errorSteps(e)
   }
@@ -1020,6 +1024,21 @@ async function readAllBytes (reader, successSteps, failureSteps) {
     } while (true)
   } catch (e) {
     // 1. Call failureSteps with e.
+    failureSteps(e)
+  }
+}
+
+async function readCollectedBytes (reader, chunks, successSteps, failureSteps) {
+  try {
+    await reader.read()
+
+    if (chunks.length === 1) {
+      successSteps(chunks[0], false)
+    } else {
+      const bytes = Buffer.concat(chunks)
+      successSteps(bytes, bytes.byteLength === bytes.buffer.byteLength)
+    }
+  } catch (e) {
     failureSteps(e)
   }
 }

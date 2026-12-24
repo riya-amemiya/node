@@ -2019,6 +2019,10 @@ async function httpNetworkFetch (
     } else {
       const iterator = body[Symbol.asyncIterator]()
       fetchParams.controller.next = () => iterator.next()
+      fetchParams.controller.collect = (onChunk, onEnd) => {
+        body.on('data', onChunk)
+        finished(body, { writable: false }, onEnd)
+      }
 
       response = makeResponse({ status, statusText, headersList })
     }
@@ -2076,7 +2080,7 @@ async function httpNetworkFetch (
   // 17. Run these steps, but abort when the ongoing fetch is terminated:
 
   //    1. Set response’s body to a new body whose stream is stream.
-  response.body = { stream, source: null, length: null }
+  response.body = { stream, source: null, length: null, collect: collectBody }
 
   //    2. If response is not a network error and request’s cache mode is
   //    not "no-store", then update response in httpCache for request.
@@ -2169,6 +2173,29 @@ async function httpNetworkFetch (
         return
       }
     }
+  }
+
+  function collectBody () {
+    const chunks = []
+
+    fetchParams.controller.resume = () => new Promise((resolve) => {
+      fetchParams.controller.collect((chunk) => {
+        timingInfo.decodedBodySize += chunk.byteLength
+        chunks.push(chunk)
+      }, (err) => {
+        if (err) {
+          fetchParams.controller.terminate(err)
+        } else if (!isCancelled(fetchParams)) {
+          readableStreamClose(fetchParams.controller.controller)
+
+          finalizeResponse(fetchParams, response)
+        }
+
+        resolve()
+      })
+    })
+
+    return chunks
   }
 
   //    2. If aborted, then:

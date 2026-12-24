@@ -320,6 +320,7 @@ function cloneBody (body) {
 
   // 2. Set body’s stream to out1.
   body.stream = out1
+  body.collect = null
 
   // 3. Return a body whose stream is out2 and other members are copied from body.
   return {
@@ -357,8 +358,8 @@ function bodyMixinMethods (brandCheck, getInternalState) {
       // of running consume body with this and the following step
       // given a byte sequence bytes: return a new ArrayBuffer
       // whose contents are bytes.
-      return consumeBody(this, (bytes) => {
-        return new Uint8Array(bytes).buffer
+      return consumeBody(this, (bytes, ownsBuffer) => {
+        return ownsBuffer ? bytes.buffer : new Uint8Array(bytes).buffer
       }, brandCheck, getInternalState)
     },
 
@@ -426,8 +427,8 @@ function bodyMixinMethods (brandCheck, getInternalState) {
       // The bytes() method steps are to return the result of running consume body
       // with this and the following step given a byte sequence bytes: return the
       // result of creating a Uint8Array from bytes in this’s relevant realm.
-      return consumeBody(this, (bytes) => {
-        return new Uint8Array(bytes)
+      return consumeBody(this, (bytes, ownsBuffer) => {
+        return new Uint8Array(ownsBuffer ? bytes.buffer : bytes)
       }, brandCheck, getInternalState)
     },
 
@@ -514,9 +515,9 @@ function consumeBody (object, convertBytesToJSValue, brandCheck, getInternalStat
   //    promise with the result of running convertBytesToJSValue
   //    with data. If that threw an exception, then run errorSteps
   //    with that exception.
-  const successSteps = (data) => {
+  const successSteps = (data, ownsBuffer) => {
     try {
-      promise.resolve(convertBytesToJSValue(data))
+      promise.resolve(convertBytesToJSValue(data, ownsBuffer))
     } catch (e) {
       errorSteps(e)
     }
