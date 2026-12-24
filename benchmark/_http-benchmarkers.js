@@ -80,6 +80,9 @@ class WrkBenchmarker {
     for (const field in options.headers) {
       args.push('-H', `${field}: ${options.headers[field]}`);
     }
+    if (options.script) {
+      args.push('-s', options.script, '--', ...(options.scriptArgs ?? []));
+    }
     const child = child_process.spawn(this.executable, args);
     return child;
   }
