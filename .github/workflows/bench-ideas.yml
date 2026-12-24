@@ -218,4 +218,5 @@ jobs:
         run: |
           mkdir -p out/Release
           tar -xzf node.tar.gz -C out/Release
+          python3 tools/perfetto/get_trace_processor.py tools/perfetto/trace_processor_shell
           python3 tools/test.py -j4 -p actions --mode=release --flaky-tests=keep_retrying default
