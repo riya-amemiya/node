@@ -1,5 +1,5 @@
 {
-  "platforms": ["linux-x64", "linux-arm64"],
-  "configure": "",
+  "platforms": ["linux-arm64", "macos-arm64"],
+  "configure": "--experimental-enable-pointer-compression",
   "groups": ["http", "fetch", "startup", "js"]
 }
