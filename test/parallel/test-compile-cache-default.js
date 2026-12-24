@@ -104,5 +104,6 @@ for (const target of [(home) => home, getDefaultDir]) {
     return first.startsWith(`true ${TEST_DIR}${path.sep}`) && first === `true ${second}`;
   });
   const [tag] = fs.readdirSync(TEST_DIR);
-  assert.strictEqual(fs.readdirSync(path.join(TEST_DIR, tag)).length, 1);
+  const extensions = fs.readdirSync(path.join(TEST_DIR, tag)).map((name) => path.extname(name));
+  assert.deepStrictEqual(extensions.sort(), ['', '.resolution']);
 }
