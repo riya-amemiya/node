@@ -356,7 +356,7 @@ void Server::AppendDate(std::string* out) {
   if (current != date_seconds_) {
     const auto day = floor<days>(now);
     const year_month_day date{day};
-    const hh_mm_ss time{now - day};
+    const hh_mm_ss<seconds> time{now - day};
     char line[64];
     const int length =
         snprintf(line,
