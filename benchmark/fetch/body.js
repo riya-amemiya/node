@@ -9,6 +9,7 @@ if (isMainThread) {
     len: [64, 65536, 1048576],
     n: [5e3],
   }, {
+    test: { len: 64 },
     combinationFilter: ({ method, len }) => method !== 'bytes' || len === 65536,
   });
 
