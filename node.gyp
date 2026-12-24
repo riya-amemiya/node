@@ -782,7 +782,15 @@
             }],
           ],
         }],
-        [ 'enable_lto=="true"', {
+        [ 'OS=="linux" and enable_thin_lto=="true"', {
+          'ldflags': [ '-flto=thin', '-ffat-lto-objects', '-fuse-ld=lld' ],
+          'conditions': [
+            [ 'lto_jobs!=""', {
+              'ldflags': [ '-flto-jobs=<(lto_jobs)' ],
+            }],
+          ],
+        }],
+        [ 'enable_lto=="true" or enable_thin_lto=="true"', {
           'xcode_settings': {
             'OTHER_LDFLAGS': [
               # man ld -export_dynamic:
@@ -1226,6 +1234,14 @@
             }],
             # gyp automatically applies `--whole-archive` to static dependencies of `shared_library` targets.
             # No need to add the flags again here.
+          ],
+        }],
+        [ 'OS=="linux" and enable_thin_lto=="true"', {
+          'ldflags': [ '-flto=thin', '-ffat-lto-objects', '-fuse-ld=lld' ],
+          'conditions': [
+            [ 'lto_jobs!=""', {
+              'ldflags': [ '-flto-jobs=<(lto_jobs)' ],
+            }],
           ],
         }],
         [ 'node_shared=="true" and node_module_version!="" and OS!="win"', {

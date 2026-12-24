@@ -230,7 +230,8 @@ parser.add_argument("--enable-thin-lto",
     dest="enable_thin_lto",
     default=None,
     help="Enable compiling with thin lto of a binary. This feature is only available "
-         "on windows.")
+         "on linux and macOS with Clang, and on windows. Linking on linux "
+         "requires the LLD that matches the Clang version.")
 
 parser.add_argument("--lto-jobs",
     action="store",
@@ -2142,8 +2143,19 @@ def configure_node(o):
         '\nEnsure the ClangCL toolset is installed.')
 
   if flavor != 'win' and options.enable_thin_lto:
-    raise Exception(
-      'Use --enable-lto instead.')
+    if flavor not in ('linux', 'mac'):
+      raise Exception(
+        'The option --enable-thin-lto is supported only on linux, macOS, and '
+        'windows. Use --enable-lto instead.')
+    if options.enable_lto:
+      raise Exception(
+        'Only one of the --enable-lto or --enable-thin-lto options can be '
+        'specified at a time.')
+    if not all(try_check_compiler(compiler, language)[1]
+               for compiler, language in ((CC, 'c'), (CXX, 'c++'))):
+      raise Exception(
+        'The option --enable-thin-lto requires both CC and CXX to use Clang. '
+        'Use --enable-lto with GCC.')
 
   # LTO mutual exclusion
   if flavor == 'win':

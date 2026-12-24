@@ -13,6 +13,8 @@
     'enable_pgo_generate%': '0',
     'enable_pgo_use%': '0',
     'pgo_profile%': '',
+    'enable_thin_lto%': 'false',
+    'lto_jobs%': '',
     'clang_profile_lib%': '',
     'python%': 'python',
     'emulator%': [],
@@ -236,6 +238,31 @@
             # flag to work correctly. perf(1) gets confused about JS stack
             # frames otherwise, even with --call-graph dwarf.
             'cflags': [ '-fno-omit-frame-pointer' ],
+          }],
+          ['OS=="linux" and enable_thin_lto=="true" and configuring_node', {
+            'cflags': ['-flto=thin', '-ffat-lto-objects'],
+          }],
+          ['OS=="mac" and enable_thin_lto=="true" and configuring_node', {
+            'xcode_settings': {
+              'OTHER_CFLAGS': ['-flto=thin'],
+            },
+            'target_conditions': [
+              ['_type!="static_library"', {
+                'xcode_settings': {
+                  'OTHER_LDFLAGS': [
+                    '-flto=thin',
+                    '-Wl,-cache_path_lto,<(PRODUCT_DIR)/thinlto-cache',
+                  ],
+                },
+                'conditions': [
+                  ['lto_jobs!=""', {
+                    'xcode_settings': {
+                      'OTHER_LDFLAGS': ['-flto-jobs=<(lto_jobs)'],
+                    },
+                  }],
+                ],
+              }],
+            ],
           }],
           # PGO settings are specific to Node, not addons built with node-gyp.
           ['(OS=="linux" or OS=="openharmony") and configuring_node', {
