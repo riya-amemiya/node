@@ -20,6 +20,12 @@
     },
     {
       "category": "http",
+      "filter": "browser_headers.js",
+      "runs": 30,
+      "set": ["duration=3"]
+    },
+    {
+      "category": "http",
       "filter": "pipeline.js",
       "runs": 30,
       "set": ["duration=3"]

@@ -32,8 +32,10 @@
 #include "v8.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>  // free()
 #include <cstring>  // strdup(), strchr()
+#include <string_view>
 #include <vector>
 
 // This is a binding to llhttp (https://github.com/nodejs/llhttp)
@@ -66,6 +68,7 @@ using v8::Isolate;
 using v8::Local;
 using v8::LocalVector;
 using v8::MaybeLocal;
+using v8::NewStringType;
 using v8::Number;
 using v8::Object;
 using v8::ObjectTemplate;
@@ -104,6 +107,143 @@ const uint32_t kLenientAll =
     kLenientTransferEncoding | kLenientVersion | kLenientDataAfterClose |
     kLenientOptionalLFAfterCR | kLenientOptionalCRLFAfterChunk |
     kLenientOptionalCRBeforeLF | kLenientSpacesAfterChunkSize;
+
+const uint32_t kHasBodyHeader = 1 << 0;
+const uint32_t kHasHostHeader = 1 << 1;
+const uint32_t kHasExpectHeader = 1 << 2;
+const uint32_t kHasTEHeader = 1 << 3;
+const uint32_t kHasKeepAliveHeader = 1 << 4;
+
+#define HTTP_KNOWN_HEADERS(V)                                                  \
+  V("TE", kHasTEHeader)                                                        \
+  V("Age", 0)                                                                  \
+  V("DNT", 0)                                                                  \
+  V("Via", 0)                                                                  \
+  V("Date", 0)                                                                 \
+  V("ETag", 0)                                                                 \
+  V("From", 0)                                                                 \
+  V("Host", kHasHostHeader)                                                    \
+  V("Link", 0)                                                                 \
+  V("Vary", 0)                                                                 \
+  V("Allow", 0)                                                                \
+  V("Range", 0)                                                                \
+  V("Accept", 0)                                                               \
+  V("Cookie", 0)                                                               \
+  V("Expect", kHasExpectHeader)                                                \
+  V("Origin", 0)                                                               \
+  V("Pragma", 0)                                                               \
+  V("Server", 0)                                                               \
+  V("Alt-Svc", 0)                                                              \
+  V("Expires", 0)                                                              \
+  V("Referer", 0)                                                              \
+  V("Trailer", 0)                                                              \
+  V("Upgrade", 0)                                                              \
+  V("If-Match", 0)                                                             \
+  V("If-Range", 0)                                                             \
+  V("Location", 0)                                                             \
+  V("Priority", 0)                                                             \
+  V("Forwarded", 0)                                                            \
+  V("Sec-CH-UA", 0)                                                            \
+  V("X-Real-IP", 0)                                                            \
+  V("Connection", 0)                                                           \
+  V("Keep-Alive", kHasKeepAliveHeader)                                         \
+  V("Set-Cookie", 0)                                                           \
+  V("Tracestate", 0)                                                           \
+  V("User-Agent", 0)                                                           \
+  V("Retry-After", 0)                                                          \
+  V("Traceparent", 0)                                                          \
+  V("Content-Type", 0)                                                         \
+  V("Max-Forwards", 0)                                                         \
+  V("X-Powered-By", 0)                                                         \
+  V("X-Request-Id", 0)                                                         \
+  V("Accept-Ranges", 0)                                                        \
+  V("Authorization", 0)                                                        \
+  V("Cache-Control", 0)                                                        \
+  V("Content-Range", 0)                                                        \
+  V("If-None-Match", 0)                                                        \
+  V("Last-Modified", 0)                                                        \
+  V("Content-Length", kHasBodyHeader)                                          \
+  V("Sec-Fetch-Dest", 0)                                                       \
+  V("Sec-Fetch-Mode", 0)                                                       \
+  V("Sec-Fetch-Site", 0)                                                       \
+  V("Sec-Fetch-User", 0)                                                       \
+  V("Accept-Encoding", 0)                                                      \
+  V("Accept-Language", 0)                                                      \
+  V("X-Forwarded-For", 0)                                                      \
+  V("Content-Encoding", 0)                                                     \
+  V("Sec-CH-UA-Mobile", 0)                                                     \
+  V("X-Forwarded-Host", 0)                                                     \
+  V("X-Forwarded-Port", 0)                                                     \
+  V("X-Requested-With", 0)                                                     \
+  V("If-Modified-Since", 0)                                                    \
+  V("Transfer-Encoding", kHasBodyHeader)                                       \
+  V("X-Forwarded-Proto", 0)                                                    \
+  V("Sec-CH-UA-Platform", 0)                                                   \
+  V("If-Unmodified-Since", 0)                                                  \
+  V("Proxy-Authorization", 0)                                                  \
+  V("Upgrade-Insecure-Requests", 0)
+
+struct KnownHeader {
+  std::string_view name;
+  uint8_t flag;
+};
+
+constexpr KnownHeader kKnownHeaders[] = {
+#define V(name, flag) {name, flag},
+    HTTP_KNOWN_HEADERS(V)
+#undef V
+};
+
+constexpr size_t kMaxKnownHeaderLength =
+    kKnownHeaders[arraysize(kKnownHeaders) - 1].name.size();
+
+constexpr auto kKnownHeadersByLength = [] {
+  std::array<uint8_t, kMaxKnownHeaderLength + 2> result{};
+  size_t index = 0;
+  for (size_t length = 0; length < result.size(); length++) {
+    while (index < arraysize(kKnownHeaders) &&
+           kKnownHeaders[index].name.size() < length) {
+      index++;
+    }
+    result[length] = static_cast<uint8_t>(index);
+  }
+  return result;
+}();
+
+static_assert(
+    [] {
+      for (size_t i = 1; i < arraysize(kKnownHeaders); i++) {
+        if (kKnownHeaders[i - 1].name.size() > kKnownHeaders[i].name.size())
+          return false;
+      }
+      return true;
+    }(),
+    "HTTP_KNOWN_HEADERS must be sorted by length");
+static_assert(arraysize(kKnownHeaders) <= 127,
+              "Both spellings of a known header must fit in one byte");
+
+struct HeaderNameMatch {
+  uint8_t code = 0;
+  uint8_t flag = 0;
+};
+
+HeaderNameMatch MatchKnownHeader(const char* data, size_t length) {
+  if (length > kMaxKnownHeaderLength) return {};
+  const size_t end = kKnownHeadersByLength[length + 1];
+  for (size_t i = kKnownHeadersByLength[length]; i < end; i++) {
+    const KnownHeader& known = kKnownHeaders[i];
+    if (ToLower(data[0]) != ToLower(known.name[0]) ||
+        !StringEqualNoCaseN(data, known.name.data(), length)) {
+      continue;
+    }
+    if (memcmp(data, known.name.data(), length) == 0)
+      return {static_cast<uint8_t>(1 + 2 * i), known.flag};
+    const bool is_lowercase = std::none_of(
+        data, data + length, [](char c) { return c >= 'A' && c <= 'Z'; });
+    return {static_cast<uint8_t>(is_lowercase ? 2 + 2 * i : 0), known.flag};
+  }
+  return {};
+}
 
 inline bool IsOWS(char c) {
   return c == ' ' || c == '\t';
@@ -236,10 +376,14 @@ struct StringPtr {
   }
 
   // Strip trailing OWS (SPC or HTAB) from string.
-  Local<String> ToTrimmedString(Environment* env) {
+  void Trim() {
     while (size_ > 0 && IsOWS(str_[size_ - 1])) {
       size_--;
     }
+  }
+
+  Local<String> ToTrimmedString(Environment* env) {
+    Trim();
     return ToString(env);
   }
 
@@ -464,7 +608,8 @@ class Parser : public AsyncWrap, public StreamListener {
       Flush();
     } else {
       // Fast case, pass headers and URL to JS land.
-      argv[A_HEADERS] = CreateHeaders();
+      if (!pack_headers_ || !PackHeaders().ToLocal(&argv[A_HEADERS]))
+        argv[A_HEADERS] = CreateHeaders();
       if (parser_.type == HTTP_REQUEST)
         argv[A_URL] = url_.ToString(env());
     }
@@ -720,6 +865,7 @@ class Parser : public AsyncWrap, public StreamListener {
     uint64_t max_http_header_size = 0;
     uint32_t lenient_flags = kLenientNone;
     size_t max_header_pairs = 0;
+    bool pack_headers = false;
     ConnectionsList* connectionsList = nullptr;
 
     CHECK(args[0]->IsInt32());
@@ -750,6 +896,11 @@ class Parser : public AsyncWrap, public StreamListener {
       max_header_pairs = std::max(args[5].As<Int32>()->Value(), 0);
     }
 
+    if (args.Length() > 6) {
+      CHECK(args[6]->IsBoolean());
+      pack_headers = args[6]->IsTrue();
+    }
+
     llhttp_type_t type =
         static_cast<llhttp_type_t>(args[0].As<Int32>()->Value());
 
@@ -766,7 +917,11 @@ class Parser : public AsyncWrap, public StreamListener {
 
     parser->set_provider_type(provider);
     parser->AsyncReset(args[1].As<Object>());
-    parser->Init(type, max_http_header_size, lenient_flags, max_header_pairs);
+    parser->Init(type,
+                 max_http_header_size,
+                 lenient_flags,
+                 max_header_pairs,
+                 pack_headers);
 
     if (connectionsList != nullptr) {
       parser->connectionsList_ = connectionsList;
@@ -1045,6 +1200,51 @@ class Parser : public AsyncWrap, public StreamListener {
     return Array::New(env()->isolate(), headers_v, num_values_ * 2);
   }
 
+  MaybeLocal<String> PackHeaders() {
+    constexpr size_t kMaxLength = 0xffff;
+    HeaderNameMatch matches[kMaxHeaderFieldsCount];
+    uint8_t flags = 0;
+    size_t total = 2;
+
+    for (size_t i = 0; i < num_values_; ++i) {
+      const StringPtr& field = fields_[i];
+      StringPtr& value = values_[i];
+      value.Trim();
+      if (field.size_ > kMaxLength || value.size_ > kMaxLength) return {};
+      matches[i] = MatchKnownHeader(field.str_, field.size_);
+      flags |= matches[i].flag;
+      total += 3 + value.size_;
+      if (matches[i].code == 0) total += 2 + field.size_;
+    }
+
+    MaybeStackBuffer<uint8_t, 4096> packed(total);
+    uint8_t* out = packed.out();
+    const auto write_length = [&](size_t length) {
+      *out++ = static_cast<uint8_t>(length);
+      *out++ = static_cast<uint8_t>(length >> 8);
+    };
+    const auto write_string = [&](const StringPtr& str) {
+      if (str.size_ != 0) memcpy(out, str.str_, str.size_);
+      out += str.size_;
+    };
+
+    *out++ = static_cast<uint8_t>(num_values_);
+    *out++ = flags;
+    for (size_t i = 0; i < num_values_; ++i) {
+      *out++ = matches[i].code;
+      write_length(values_[i].size_);
+      if (matches[i].code == 0) {
+        write_length(fields_[i].size_);
+        write_string(fields_[i]);
+      }
+      write_string(values_[i]);
+    }
+    DCHECK_EQ(out, packed.out() + total);
+
+    return String::NewFromOneByte(
+        env()->isolate(), packed.out(), NewStringType::kNormal, total);
+  }
+
 
   // spill headers and request path to JS land
   void Flush() {
@@ -1094,7 +1294,8 @@ class Parser : public AsyncWrap, public StreamListener {
   void Init(llhttp_type_t type,
             uint64_t max_http_header_size,
             uint32_t lenient_flags,
-            size_t max_header_pairs) {
+            size_t max_header_pairs,
+            bool pack_headers) {
     llhttp_init(&parser_, type, &settings);
 
     ClearCachedCallbacks();
@@ -1147,6 +1348,7 @@ class Parser : public AsyncWrap, public StreamListener {
     max_http_header_size_ = max_http_header_size;
     header_pairs_ = 0;
     max_header_pairs_ = max_header_pairs;
+    pack_headers_ = pack_headers;
   }
 
   int TrackHeader(size_t len) {
@@ -1207,6 +1409,7 @@ class Parser : public AsyncWrap, public StreamListener {
   bool headers_completed_ = false;
   size_t header_pairs_ = 0;
   size_t max_header_pairs_ = 0;
+  bool pack_headers_ = false;
   bool pending_pause_ = false;
   bool executing_ = false;
   bool reentered_ = false;
@@ -1452,6 +1655,49 @@ const llhttp_settings_t Parser::settings = {
     nullptr,
 };
 
+void UnpackHeaders(const FunctionCallbackInfo<Value>& args) {
+  Isolate* isolate = args.GetIsolate();
+  CHECK(args[0]->IsString());
+  Local<String> source = args[0].As<String>();
+  const size_t total = source->Length();
+  CHECK_GE(total, 2);
+
+  MaybeStackBuffer<uint8_t, 4096> packed(total);
+  source->WriteOneByteV2(isolate, 0, total, packed.out());
+
+  const size_t count = packed[0];
+  CHECK_LE(count, kMaxHeaderFieldsCount);
+  Local<Value> headers_v[kMaxHeaderFieldsCount * 2];
+  size_t pos = 2;
+
+  const auto read_length = [&]() {
+    CHECK_LE(pos + 2, total);
+    const size_t length = packed[pos] | (packed[pos + 1] << 8);
+    pos += 2;
+    return length;
+  };
+  const auto read_string = [&](size_t length) {
+    CHECK_LE(pos + length, total);
+    Local<String> string = OneByteString(isolate, packed.out() + pos, length);
+    pos += length;
+    return string;
+  };
+
+  for (size_t i = 0; i < count; ++i) {
+    CHECK_LT(pos, total);
+    const uint8_t code = packed[pos++];
+    const size_t value_length = read_length();
+    if (code == 0) {
+      headers_v[i * 2] = read_string(read_length());
+    } else {
+      headers_v[i * 2] = Integer::New(isolate, code);
+    }
+    headers_v[i * 2 + 1] = read_string(value_length);
+  }
+
+  args.GetReturnValue().Set(Array::New(isolate, headers_v, count * 2));
+}
+
 void CreatePerIsolateProperties(IsolateData* isolate_data,
                                 Local<ObjectTemplate> target) {
   Isolate* isolate = isolate_data->isolate();
@@ -1479,6 +1725,17 @@ void CreatePerIsolateProperties(IsolateData* isolate_data,
          Integer::NewFromUnsigned(isolate, kOnTimeout));
   t->Set(FIXED_ONE_BYTE_STRING(isolate, "HPE_PAUSED"),
          Integer::NewFromUnsigned(isolate, HPE_PAUSED));
+
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kHasBodyHeader"),
+         Integer::NewFromUnsigned(isolate, kHasBodyHeader));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kHasHostHeader"),
+         Integer::NewFromUnsigned(isolate, kHasHostHeader));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kHasExpectHeader"),
+         Integer::NewFromUnsigned(isolate, kHasExpectHeader));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kHasTEHeader"),
+         Integer::NewFromUnsigned(isolate, kHasTEHeader));
+  t->Set(FIXED_ONE_BYTE_STRING(isolate, "kHasKeepAliveHeader"),
+         Integer::NewFromUnsigned(isolate, kHasKeepAliveHeader));
 
   t->Set(FIXED_ONE_BYTE_STRING(isolate, "kLenientNone"),
          Integer::NewFromUnsigned(isolate, kLenientNone));
@@ -1541,6 +1798,8 @@ void CreatePerIsolateProperties(IsolateData* isolate_data,
   SetProtoMethod(isolate, c, "active", ConnectionsList::Active);
   SetProtoMethod(isolate, c, "expired", ConnectionsList::Expired);
   SetConstructorFunction(isolate, target, "ConnectionsList", c);
+
+  SetMethodNoSideEffect(isolate, target, "unpackHeaders", UnpackHeaders);
 }
 
 void CreatePerContextProperties(Local<Object> target,
@@ -1576,13 +1835,23 @@ void CreatePerContextProperties(Local<Object> target,
            .IsJust()) {
     return;
   }
-  if (target
-          ->Set(env->context(),
-                FIXED_ONE_BYTE_STRING(isolate, "allMethods"),
-                all_methods)
-          .IsJust()) {
+  if (!target
+           ->Set(env->context(),
+                 FIXED_ONE_BYTE_STRING(isolate, "allMethods"),
+                 all_methods)
+           .IsJust()) {
     return;
   }
+
+  LocalVector<Value> known_headers_val(isolate);
+  for (const KnownHeader& known : kKnownHeaders) {
+    known_headers_val.push_back(
+        OneByteString(isolate, known.name, NewStringType::kInternalized));
+  }
+  USE(target->Set(
+      env->context(),
+      FIXED_ONE_BYTE_STRING(isolate, "knownHeaders"),
+      Array::New(isolate, known_headers_val.data(), known_headers_val.size())));
 }
 
 void RegisterExternalReferences(ExternalReferenceRegistry* registry) {
@@ -1604,6 +1873,7 @@ void RegisterExternalReferences(ExternalReferenceRegistry* registry) {
   registry->Register(ConnectionsList::Idle);
   registry->Register(ConnectionsList::Active);
   registry->Register(ConnectionsList::Expired);
+  registry->Register(UnpackHeaders);
 }
 
 }  // namespace http_parser
