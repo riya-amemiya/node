@@ -36,6 +36,7 @@
   "js": [
     { "category": "es", "filter": "parse-acorn.js", "runs": 20 },
     { "category": "es", "filter": "map-bench.js", "runs": 20, "set": ["method=object", "method=map"] },
+    { "category": "es", "filter": "builtins.js", "runs": 20 },
     { "category": "es", "filter": "string-concatenations.js", "runs": 20, "set": ["mode=multi-join", "mode=multi-template"] },
     { "category": "url", "filter": "whatwg-url-parse.js", "runs": 20, "set": ["withBase=false", "type=wpt"] },
     { "category": "util", "filter": "inspect.js", "exclude": "inspect-", "runs": 20, "set": ["method=Object", "method=Array", "option=none"] },
