@@ -576,9 +576,15 @@ the permissions of `%LOCALAPPDATA%`. The default directory is also not used:
 
 * in [`Worker`][] threads,
 * in [single executable applications][],
+* when a [startup snapshot][] is built,
 * when the [Permission Model][] is enabled,
+* when [`--experimental-test-coverage`][] is enabled, because the coverage is less precise in
+  functions that are deserialized from the code cache,
 * when the inspector is enabled by a command-line option, because breakpoints may be less
   precise in functions that are deserialized from the code cache.
+
+The first run that loads a module is slower, because its cache is generated and written to
+disk. Node.js does not remove old entries from the directory.
 
 Calling [`module.enableCompileCache()`][] when the compile cache is stored in the default
 directory switches to the selected directory for the modules that are loaded afterwards.
@@ -1695,6 +1701,7 @@ returned object contains the following keys:
 [resolve hook]: #resolvespecifier-context-nextresolve
 [single executable applications]: single-executable-applications.md
 [source map include directives]: https://tc39.es/ecma426/#sec-linking-generated-code
+[startup snapshot]: cli.md#--build-snapshot
 [the `module` object]: modules.md#the-module-object
 [the documentation of `Worker`]: worker_threads.md#new-workerfilename-options
 [type-stripping]: typescript.md#type-stripping
