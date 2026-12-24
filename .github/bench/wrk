@@ -1,0 +1,2 @@
+#!/bin/sh
+exec taskset -c 2-3 /usr/bin/wrk "$@"

@@ -1,0 +1,49 @@
+{
+  "http": [
+    {
+      "category": "http",
+      "filter": "simple.js",
+      "runs": 15,
+      "set": ["type=bytes", "len=4", "len=1024", "chunks=1", "c=50", "chunkedEnc=0", "duration=3"]
+    },
+    {
+      "category": "http",
+      "filter": "end-string.js",
+      "runs": 15,
+      "set": ["len=64", "len=16384", "duration=3"]
+    },
+    {
+      "category": "http",
+      "filter": "incoming_headers.js",
+      "runs": 15,
+      "set": ["w=0", "duration=3"]
+    },
+    {
+      "category": "http",
+      "filter": "pipeline.js",
+      "runs": 15,
+      "set": ["duration=3"]
+    }
+  ],
+  "fetch": [
+    { "category": "fetch", "filter": "body.js", "runs": 20 }
+  ],
+  "startup": [
+    { "category": "misc", "filter": "startup-core.js", "runs": 20, "set": ["mode=process"] },
+    { "category": "esm", "filter": "startup-esm-graph.js", "runs": 20, "set": ["modules=500"] },
+    { "category": "module", "filter": "module-loader.js", "runs": 20, "set": ["name=/index.js", "dir=rel", "n=1", "cache=false"] }
+  ],
+  "js": [
+    { "category": "es", "filter": "parse-acorn.js", "runs": 20 },
+    { "category": "es", "filter": "map-bench.js", "runs": 20, "set": ["method=object", "method=map"] },
+    { "category": "es", "filter": "string-concatenations.js", "runs": 20, "set": ["mode=multi-join", "mode=multi-template"] },
+    { "category": "url", "filter": "whatwg-url-parse.js", "runs": 20, "set": ["withBase=false", "type=wpt"] },
+    { "category": "util", "filter": "inspect.js", "exclude": "inspect-", "runs": 20, "set": ["method=Object", "method=Array", "option=none"] },
+    { "category": "events", "filter": "ee-emit.js", "runs": 20, "set": ["argc=2", "listeners=1"] },
+    { "category": "streams", "filter": "readable-bigread.js", "runs": 20 },
+    { "category": "streams", "filter": "pipe.js", "exclude": "-pipe", "runs": 20 },
+    { "category": "querystring", "filter": "querystring-parse.js", "runs": 20, "set": ["type=noencode"] },
+    { "category": "async_hooks", "filter": "promises.js", "runs": 20, "set": ["asyncHooks=disabled"] },
+    { "category": "webstreams", "filter": "readable-read.js", "runs": 20, "set": ["type=normal"] }
+  ]
+}
