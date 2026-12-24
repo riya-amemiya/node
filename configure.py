@@ -1252,7 +1252,7 @@ parser.add_argument('--v8-enable-short-builtin-calls',
     dest='v8_enable_short_builtin_calls',
     default=None,
     help='Enable V8 short builtin calls support. This feature is enabled '+
-         'on x86_64 platform by default.')
+         'by default on x86_64, and on arm64 with pointer compression.')
 
 parser.add_argument('--v8-enable-snapshot-compression',
     action='store_true',
@@ -2383,7 +2383,9 @@ def configure_v8(o, configs):
   if flavor != 'linux' and options.v8_enable_hugepage:
     raise Exception('--v8-enable-hugepage is supported only on linux.')
   o['variables']['v8_enable_hugepage'] = 1 if options.v8_enable_hugepage else 0
-  if options.v8_enable_short_builtin_calls or o['variables']['target_arch'] == 'x64':
+  if (options.v8_enable_short_builtin_calls or
+      o['variables']['target_arch'] == 'x64' or
+      (o['variables']['target_arch'] == 'arm64' and options.enable_pointer_compression)):
     o['variables']['v8_enable_short_builtin_calls'] = 1
   if options.v8_enable_snapshot_compression:
     o['variables']['v8_enable_snapshot_compression'] = 1
