@@ -81,6 +81,7 @@ class ExternalReferenceRegistry {
   V(handle_wrap)                                                               \
   V(heap_utils)                                                                \
   V(http_parser)                                                               \
+  V(http_serve)                                                                \
   V(internal_only_v8)                                                          \
   V(ipc_serdes)                                                                \
   V(locks)                                                                     \

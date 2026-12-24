@@ -4724,6 +4724,129 @@ try {
 }
 ```
 
+## `http.serve([options][, handler])`
+
+<!-- YAML
+added: REPLACEME
+-->
+
+> Stability: 1 - Experimental
+
+* `options` {Object} Accepts the options of [`net.createServer()`][] and
+  [`server.listen()`][], and in addition:
+  * `connectionsCheckingInterval` {integer} The interval, in milliseconds, at
+    which the timeouts are checked. **Default:** `30000`.
+  * `headersTimeout` {integer} The time, in milliseconds, in which the headers
+    of a request must be received. `0` disables the timeout. **Default:** the
+    smaller of `60000` and `requestTimeout`.
+  * `keepAliveTimeout` {integer} The time, in milliseconds, for which an idle
+    connection is kept open after a response. `0` disables the timeout.
+    **Default:** `65000`.
+  * `maxHeaderSize` {integer} The maximum size, in bytes, of the request target
+    and headers. Larger requests receive a `431` response. **Default:** the
+    value of [`--max-http-header-size`][].
+  * `maxRequestBodySize` {integer} The maximum size, in bytes, of a request
+    body. Larger requests receive a `413` response. **Default:** no limit.
+  * `onError` {Function} Called with the error and the request when `handler`
+    fails. Returns the response to send.
+  * `requestTimeout` {integer} The time, in milliseconds, in which a whole
+    request must be received. `0` disables the timeout. **Default:** `300000`.
+  * `routes` {Object} Maps paths to static responses.
+* `handler` {Function} Called with each request that no route answers. Returns a
+  response, or a promise for one. **Default:** a function that returns a `404`
+  response.
+* Returns: {net.Server}
+
+Starts an HTTP/1.1 server that creates neither a [`net.Socket`][] for a
+connection nor an [`http.IncomingMessage`][] and an [`http.ServerResponse`][]
+for a request. A {ReadableStream} for the request body is only created when
+`request.body` is read.
+
+```mjs
+import { serve } from 'node:http';
+
+const server = serve({
+  port: 8000,
+  routes: {
+    '/health': 'ok',
+    '/version': {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: process.version }),
+    },
+  },
+}, async (request) => {
+  if (request.method === 'POST') {
+    const { name } = await request.json();
+    return { status: 201, body: `Hello, ${name}` };
+  }
+  return 'Hello, World!';
+});
+```
+
+```cjs
+const { serve } = require('node:http');
+
+const server = serve({
+  port: 8000,
+  routes: {
+    '/health': 'ok',
+    '/version': {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: process.version }),
+    },
+  },
+}, async (request) => {
+  if (request.method === 'POST') {
+    const { name } = await request.json();
+    return { status: 201, body: `Hello, ${name}` };
+  }
+  return 'Hello, World!';
+});
+```
+
+A response is either a string or an object with the following properties:
+
+* `status` {integer} **Default:** `200`.
+* `headers` {Object|Iterable} An object whose values are strings or arrays of
+  strings, or an iterable of name and value pairs such as {Headers}.
+* `body` {string|ArrayBuffer|Buffer|TypedArray|DataView|Iterable|AsyncIterable|null}
+  An iterable is streamed. Any other body is sent with a `Content-Length`.
+
+A {Response} is a valid response object. The server sets the `Content-Length`,
+`Transfer-Encoding`, and `Keep-Alive` headers itself and ignores the values in
+`headers`, except for the `Content-Length` of a response without a body to a
+`HEAD` request or with status `304`.
+
+The response of a route is serialized once, when the server is created, and is
+sent without calling into JavaScript. A route answers `GET` and `HEAD` requests
+whose path is exactly its key. The query string is ignored. The body of a route
+cannot be an iterable.
+
+A request has the following properties and methods:
+
+* `method` {string}
+* `url` {string} The request target, as in [`message.url`][].
+* `headers` {Object} The request headers, with names in lower case. They are
+  parsed when the property is first read. Duplicates are joined with `, `, or
+  with `; ` for `cookie`. `set-cookie` is always an array.
+* `body` {ReadableStream|null}
+* `bodyUsed` {boolean}
+* `request.arrayBuffer()`, `request.bytes()`, `request.json()`, and
+  `request.text()` return a promise for the whole body.
+
+The body can only be read until the response is sent. What has not been read by
+then is discarded.
+
+When `handler` fails and there is no `onError` function, the client receives a
+`500` response and the error is thrown as an uncaught exception.
+
+The returned server has the methods of {net.Server}, but it does not emit
+`'connection'` events. `server.close()` also closes the idle connections.
+`server.closeIdleConnections()` and `server.closeAllConnections()` work like
+those of {http.Server}.
+
+TLS, HTTP/2, protocol upgrades, and the `CONNECT` method are not supported.
+
 ## `http.setMaxIdleHTTPParsers(max)`
 
 <!-- YAML
@@ -5108,10 +5231,12 @@ const agent2 = new http.Agent({ proxyEnv: process.env });
 [`message.rawHeaders`]: #messagerawheaders
 [`message.socket`]: #messagesocket
 [`message.trailers`]: #messagetrailers
+[`message.url`]: #messageurl
 [`net.Server.close()`]: net.md#serverclosecallback
 [`net.Server`]: net.md#class-netserver
 [`net.Socket`]: net.md#class-netsocket
 [`net.createConnection()`]: net.md#netcreateconnectionoptions-connectlistener
+[`net.createServer()`]: net.md#netcreateserveroptions-connectionlistener
 [`new URL()`]: url.md#new-urlinput-base
 [`outgoingMessage.appendHeader()`]: #outgoingmessageappendheadername-value
 [`outgoingMessage.setHeader(name, value)`]: #outgoingmessagesetheadername-value

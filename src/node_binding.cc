@@ -74,6 +74,7 @@
   V(heap_utils)                                                                \
   V(http2)                                                                     \
   V(http_parser)                                                               \
+  V(http_serve)                                                                \
   V(inspector)                                                                 \
   V(internal_only_v8)                                                          \
   V(ipc_serdes)                                                                \

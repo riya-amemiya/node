@@ -158,6 +158,7 @@
       'src/node_file_utils.cc',
       'src/node_hash.cc',
       'src/node_http_parser.cc',
+      'src/node_http_serve.cc',
       'src/node_http2.cc',
       'src/node_i18n.cc',
       'src/node_ipc_serdes.cc',

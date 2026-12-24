@@ -16,6 +16,7 @@ import { FsDirBinding } from './internalBinding/fs_dir';
 import { FsEventWrapBinding } from './internalBinding/fs_event_wrap';
 import { HeapUtilsBinding } from './internalBinding/heap_utils';
 import { HttpParserBinding } from './internalBinding/http_parser';
+import { HttpServeBinding } from './internalBinding/http_serve';
 import { ICUBinding } from './internalBinding/icu';
 import { InspectorBinding } from './internalBinding/inspector';
 import { InternalOnlyV8Binding } from './internalBinding/internal_only_v8';
@@ -71,6 +72,7 @@ interface InternalBindingMap {
   fs_event_wrap: FsEventWrapBinding;
   heap_utils: HeapUtilsBinding;
   http_parser: HttpParserBinding;
+  http_serve: HttpServeBinding;
   icu: ICUBinding;
   inspector: InspectorBinding;
   internal_only_v8: InternalOnlyV8Binding;

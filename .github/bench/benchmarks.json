@@ -23,6 +23,12 @@
       "filter": "pipeline.js",
       "runs": 15,
       "set": ["duration=3"]
+    },
+    {
+      "category": "http",
+      "filter": "serve.js",
+      "runs": 15,
+      "set": ["duration=3"]
     }
   ],
   "fetch": [
