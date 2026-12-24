@@ -1260,6 +1260,27 @@ parser.add_argument('--v8-enable-snapshot-compression',
     default=None,
     help='Enable the built-in snapshot compression in V8.')
 
+parser.add_argument('--v8-builtins-pgo-generate',
+    action='store_true',
+    dest='v8_builtins_pgo_generate',
+    default=None,
+    help="Instrument V8's builtins to collect the profile that "
+         'tools/v8_builtins_pgo/generate.py turns into branch hints.')
+
+parser.add_argument('--v8-builtins-pgo-profile',
+    action='store',
+    dest='v8_builtins_pgo_profile',
+    default=None,
+    help="Optimize V8's builtins with the profile at this path. By default, "
+         'the profile in tools/v8_builtins_pgo/profiles is used when the build '
+         'configuration matches the one it was collected with.')
+
+parser.add_argument('--v8-disable-builtins-pgo',
+    action='store_true',
+    dest='v8_disable_builtins_pgo',
+    default=None,
+    help="Build V8's builtins without profile-guided optimization.")
+
 parser.add_argument('--v8-disable-temporal-support',
     action='store_true',
     dest='v8_disable_temporal_support',
@@ -2399,6 +2420,39 @@ def configure_v8(o, configs):
     if o['variables']['v8_enable_webassembly'] and o['variables']['target_arch'] == 'x64':
       o['variables']['v8_enable_wasm_simd256_revec'] = 1
 
+def configure_v8_builtins_pgo(o):
+  variables = o['variables']
+  if sum(map(bool, (options.v8_builtins_pgo_generate,
+                    options.v8_builtins_pgo_profile,
+                    options.v8_disable_builtins_pgo))) > 1:
+    raise Exception(
+        'Only one of the --v8-builtins-pgo-generate, --v8-builtins-pgo-profile or '
+        '--v8-disable-builtins-pgo options can be specified at a time.')
+
+  variables['v8_enable_builtins_profiling'] = B(options.v8_builtins_pgo_generate)
+  variables['v8_builtins_profiling_log_file'] = ''
+
+  if options.v8_builtins_pgo_generate or options.v8_disable_builtins_pgo:
+    return
+
+  if options.v8_builtins_pgo_profile:
+    profile = Path(options.v8_builtins_pgo_profile).absolute()
+    if not profile.is_file():
+      raise Exception(f'V8 builtins profile not found: {profile}')
+  else:
+    if (flavor == 'win' or
+        not variables['clang'] or
+        variables['target_arch'] not in ('x64', 'arm64') or
+        variables['v8_enable_pointer_compression'] or
+        variables['v8_enable_lite_mode'] or
+        variables['dcheck_always_on']):
+      return
+    profile = tools_path / 'v8_builtins_pgo' / 'profiles' / 'x64.profile'
+    if not profile.is_file():
+      return
+
+  variables['v8_builtins_profiling_log_file'] = profile.as_posix()
+
 def configure_openssl(o):
   variables = o['variables']
   variables['node_use_openssl'] = b(not options.without_ssl)
@@ -3113,6 +3167,7 @@ configure_library('temporal_capi', output)
 configure_library('uvwasi', output)
 configure_library('zstd', output, pkgname='libzstd')
 configure_v8(output, configurations)
+configure_v8_builtins_pgo(output)
 configure_openssl(output)
 configure_quic(output)
 configure_dtls(output)

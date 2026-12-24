@@ -138,6 +138,12 @@
     # Enable using multiple threads to build builtins in mksnapshot.
     'v8_enable_concurrent_mksnapshot%': 1,
 
+    'v8_enable_builtins_profiling%': 0,
+
+    'v8_builtins_profiling_log_file%': '',
+
+    'v8_enable_builtins_block_position%': 1,
+
     # Enable the registration of unwinding info for Windows/x64 and ARM64.
     'v8_win64_unwinding_info%': 1,
 
@@ -347,6 +353,9 @@
       }],
       ['v8_promise_internal_field_count!=0', {
         'defines': ['V8_PROMISE_INTERNAL_FIELD_COUNT=<(v8_promise_internal_field_count)'],
+      }],
+      ['v8_enable_builtins_block_position==1', {
+        'defines': ['BUILTIN_BLOCK_POSITION',],
       }],
       ['v8_enable_future==1', {
         'defines': ['V8_ENABLE_FUTURE',],

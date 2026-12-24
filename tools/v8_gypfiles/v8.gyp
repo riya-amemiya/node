@@ -493,6 +493,21 @@
                 ],
               },
             }],
+            ['v8_enable_builtins_profiling==1', {
+              'variables': {
+                'mksnapshot_flags': ['--turbo-profiling'],
+              },
+            }],
+            ['v8_builtins_profiling_log_file!="" and build_type!="Debug"', {
+              'inputs': ['<(v8_builtins_profiling_log_file)'],
+              'variables': {
+                'mksnapshot_flags': [
+                  '--turbo-profiling-input', '<(v8_builtins_profiling_log_file)',
+                  '--warn-about-builtin-profile-data',
+                  '--reorder-builtins',
+                ],
+              },
+            }],
             ['v8_enable_snapshot_native_code_counters', {
               'variables': {
                 'mksnapshot_flags': ['--native-code-counters'],
@@ -517,7 +532,7 @@
           ],
           'action': [
             '<@(emulator)',
-            '>@(_inputs)',
+            '<(mksnapshot_exec)',
             '>@(mksnapshot_flags)',
           ],
         },
@@ -755,6 +770,11 @@
               '<!@pymod_do_main(GN-scraper "<(V8_ROOT)/BUILD.gn"  "v8_header_set.\\"v8_internal_headers\\".*?v8_enable_wasm_simd256_revec.*?sources \\+= ")',
             ],
           }],
+          ['v8_enable_builtins_block_position==1', {
+            'sources': [
+              '<!@pymod_do_main(GN-scraper "<(V8_ROOT)/BUILD.gn"  "v8_header_set.\\"v8_internal_headers\\".*?v8_enable_builtins_block_position.*?sources \\+= ")',
+            ],
+          }],
           ['v8_enable_i18n_support==1', {
             'sources': [
               '<!@pymod_do_main(GN-scraper "<(V8_ROOT)/BUILD.gn"  "v8_header_set.\\"v8_internal_headers\\".*?v8_enable_i18n_support.*?sources \\+= ")',
@@ -974,6 +994,11 @@
           ['v8_target_arch=="loong64"', {
             'sources': [
               '<!@pymod_do_main(GN-scraper "<(V8_ROOT)/BUILD.gn"  "v8_compiler_sources =.*?v8_current_cpu == \\"loong64\\".*?v8_compiler_sources \\+= ")',
+            ],
+          }],
+          ['v8_enable_builtins_block_position==1', {
+            'sources': [
+              '<!@pymod_do_main(GN-scraper "<(V8_ROOT)/BUILD.gn"  "v8_compiler_sources =.*?v8_enable_builtins_block_position.*?v8_compiler_sources \\+= ")',
             ],
           }],
           ['v8_enable_webassembly==1', {
