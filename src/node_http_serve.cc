@@ -783,6 +783,7 @@ void Connection::Settle() {
   Flush();
   if (closing_) return;
 
+  if (responded_ && lingering_) finishing_ = true;
   if (eof_ && !finishing_ && input_.empty()) {
     if (phase_ == Phase::kIdle) {
       finishing_ = true;
@@ -834,12 +835,9 @@ void Connection::Dispatch() {
     async_context_frame::Scope scope(isolate, context_frame());
     AsyncReset(object());
   }
-  if (MakeCallback(server_->callback(Server::kOnRequest).As<Function>(),
+  USE(MakeCallback(server_->callback(Server::kOnRequest).As<Function>(),
                    arraysize(argv),
-                   argv)
-          .IsEmpty()) {
-    Destroy();
-  }
+                   argv));
 }
 
 void Connection::Notify(int callback_field) {
@@ -1225,6 +1223,10 @@ void Connection::Pull(const FunctionCallbackInfo<Value>& args) {
     connection->expect_continue_ = false;
     connection->output_.append("HTTP/1.1 100 Continue\r\n\r\n");
     connection->Flush();
+  }
+  if (connection->body_mode_ == BodyMode::kAll) {
+    connection->Continue();
+    args.GetReturnValue().Set(connection->phase_ == Phase::kComplete);
   }
 }
 

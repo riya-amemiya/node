@@ -106,10 +106,10 @@ test('responds with strings, objects, bytes and Response objects', async (t) => 
 });
 
 test('exposes the method, url and headers', async (t) => {
-  const { port } = await start(t, {}, (request) => {
+  const { port } = await start(t, {}, common.mustCall((request) => {
     assert.strictEqual(request.headers, request.headers);
     return JSON.stringify([request.method, request.url, request.headers, request.body, request.bodyUsed]);
-  });
+  }));
   const text = await exchange(
     port,
     'GET /a?b=c HTTP/1.1\r\nHost: x\r\nX-A: 1  \r\nx-a:2\r\nCookie: a=1\r\nCookie: b=2\r\n' +
@@ -193,7 +193,7 @@ test('keeps the order of pipelined requests', async (t) => {
     return Promise.resolve(`${request.url};`);
   });
   const paths = [];
-  for (let i = 0; i < 200; i++) paths.push(['/static', '/sync', `/async${i}`, i % 50 === 0 ? '/slow' : '/sync'][i % 4]);
+  for (let i = 0; i < 200; i++) paths.push(['/static', '/sync', `/async${i}`, i % 52 === 3 ? '/slow' : '/sync'][i % 4]);
   const received = await exchange(
     port, paths.map((path) => `GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`).join(''));
   const bodies = received.split(/HTTP\/1\.1 200 OK\r\n[^]*?\r\n\r\n/).slice(1);
@@ -216,7 +216,7 @@ test('parses requests that arrive byte by byte', async (t) => {
 });
 
 test('reads request bodies', async (t) => {
-  const { url, port } = await start(t, {}, async (request) => {
+  const { url, port } = await start(t, {}, common.mustCallAtLeast(async (request) => {
     switch (request.url) {
       case '/text': return request.text();
       case '/json': return JSON.stringify(await request.json());
@@ -234,7 +234,7 @@ test('reads request bodies', async (t) => {
         return request.text();
       }
     }
-  });
+  }));
   const post = async (path, body, options) =>
     (await fetch(`${url}${path}`, { method: 'POST', body, ...options })).bytes();
 
@@ -270,7 +270,7 @@ test('reads request bodies', async (t) => {
 });
 
 test('discards a body that the handler does not read', async (t) => {
-  const { server, url } = await start(t, {}, (request) => {
+  const { server, url } = await start(t, {}, common.mustCallAtLeast((request) => {
     if (request.url === '/pending') {
       return Promise.race([
         assert.rejects(request.text(), { code: 'ERR_INVALID_STATE' }).then(common.mustCall()),
@@ -278,7 +278,7 @@ test('discards a body that the handler does not read', async (t) => {
       ]);
     }
     return 'ignored';
-  });
+  }));
   for (let i = 0; i < 3; i++) {
     const response = await fetch(url, { method: 'POST', body: Buffer.alloc(1 << 20) });
     assert.strictEqual(await response.text(), 'ignored');
@@ -382,10 +382,12 @@ test('keeps the content-length of a response to HEAD', async (t) => {
 
 test('rejects invalid requests', async (t) => {
   const { port } = await start(
-    t, { maxHeaderSize: 1024, maxRequestBodySize: 8, routes: { '/': 'static' } }, async (request) => {
+    t,
+    { maxHeaderSize: 1024, maxRequestBodySize: 8, routes: { '/': 'static' } },
+    common.mustCallAtLeast(async (request) => {
       await assert.rejects(request.text(), { code: 'ECONNRESET' });
       return 'unused';
-    });
+    }));
   const cases = [
     ['garbage\r\n\r\n', 400],
     ['GET / HTTP/1.1\r\n\r\n', 400],
@@ -448,8 +450,8 @@ test('rejects invalid responses through onError', async (t) => {
   }
 });
 
-test('answers 500 and throws without onError', async (t) => {
-  const { spawnSyncAndAssert } = require('../common/child');
+test('answers 500 and throws without onError', () => {
+  const { spawnSyncAndAssert } = require('../common/child_process');
   for (const handler of ['() => { throw new Error("boom"); }', 'async () => { throw new Error("boom"); }']) {
     spawnSyncAndAssert(process.execPath, ['-e', `
       const server = require('http').serve({ port: 0 }, ${handler});
@@ -465,11 +467,11 @@ test('answers 500 and throws without onError', async (t) => {
 
 test('aborts the request when the client disconnects', async (t) => {
   const { promise, resolve } = Promise.withResolvers();
-  const { port } = await start(t, {}, async (request) => {
+  const { port } = await start(t, {}, common.mustCall(async (request) => {
     await assert.rejects(request.text(), { code: 'ECONNRESET' });
     resolve();
     return 'unused';
-  });
+  }));
   const socket = await connect(port);
   socket.end('POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc');
   await promise;
@@ -540,6 +542,7 @@ test('limits what is buffered for a client that does not read', async (t) => {
   await sleep(common.platformTimeout(100));
   assert.ok(calls < 200, `${calls} calls`);
   let received = 0;
+  socket.resume();
   socket.on('data', (chunk) => received += chunk.length);
   while (received < 200 * body.length) await once(socket, 'data');
   assert.strictEqual(calls, 200);
@@ -549,18 +552,19 @@ test('limits what is buffered for a client that does not read', async (t) => {
 test('runs each request in the async context of the server', async (t) => {
   const storage = new AsyncLocalStorage();
   const seen = [];
-  const { port } = await storage.run('server', () => start(t, {}, async (request) => {
+  const handler = common.mustCall(async (request) => {
     seen.push(storage.getStore());
     storage.enterWith(request.url);
     await sleep(1);
     assert.strictEqual(storage.getStore(), request.url);
     return 'ok';
-  }));
+  }, 2);
+  const { port } = await storage.run('server', () => start(t, {}, handler));
   await exchange(port, 'GET /1 HTTP/1.1\r\nHost: x\r\n\r\nGET /2 HTTP/1.1\r\nHost: x\r\n\r\n');
   assert.deepStrictEqual(seen, ['server', 'server']);
 });
 
-test('listens on a pipe', async (t) => {
+test('listens on a pipe', async () => {
   const tmpdir = require('../common/tmpdir');
   tmpdir.refresh();
   const server = http.serve({ path: common.PIPE }, () => 'pipe');
