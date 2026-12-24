@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eux
 
-./configure --ninja $CONFIG_FLAGS
+make -j4 pgo-profile PGO_CONFIG_FLAGS="--ninja $CONFIG_FLAGS"
+rm -rf out/Release
+./configure --ninja --enable-thin-lto --enable-pgo-use $CONFIG_FLAGS
 make -j4
