@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eux
 
-if ! make -j4 pgo-profile NINJA_ARGS="-j4 node" PGO_CONFIG_FLAGS="--ninja $CONFIG_FLAGS"; then
+if [ ! -f node.profdata ] && ! make -j4 pgo-profile NINJA_ARGS="-j4 node" PGO_CONFIG_FLAGS="--ninja $CONFIG_FLAGS"; then
   if [ "$(uname)" = Linux ]; then
     .github/bench/diagnose-training.sh
   fi

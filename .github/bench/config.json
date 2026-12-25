@@ -1,5 +1,5 @@
 {
-  "platforms": ["linux-x64", "linux-arm64"],
+  "platforms": ["macos-arm64"],
   "configure": "",
-  "groups": ["http", "startup"]
+  "groups": ["http", "fetch", "startup", "js"]
 }
